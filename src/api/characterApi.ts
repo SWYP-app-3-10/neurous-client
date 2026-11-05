@@ -7,7 +7,7 @@
  * [포함된 기능]
  * - fetchCharacterLevel  : 레벨 기준 및 현재 경험치 조회
  * - fetchCharacterData   : 레벨 응답을 화면용 CharacterData로 변환
- * - fetchCharacterReward : 포인트/경험치 리워드 정보 조회
+ * - fetchCharacterReward : 행동별 포인트/경험치 보상 기준표 조회
  * - fetchCharacterMe     : 성장 정보 + 출석 + 미션 통합 조회
  */
 
@@ -169,40 +169,57 @@ export interface CharacterMeResponse {
 }
 
 /**
- * 포인트/경험치 정보 타입
+ * 보상 기준 항목 타입 코드
  *
- * @property rewardType   리워드 타입 식별자 (예: "READ_ARTICLE")
- * @property description  해당 리워드 설명 문구
+ * 서버가 새 타입을 추가해도 앱이 깨지지 않도록 임의 문자열도 허용함
+ * ((string & {})는 자동완성은 유지하면서 임의 문자열을 허용하기 위한 TS 관용 표현).
  */
-export interface AboutPointExpInformation {
+export type RewardStandardType =
+  | 'ATTENDANCE_TODAY'
+  | 'ATTENDANCE_WEEK'
+  | 'READ_CONTENT'
+  | 'QUIZ_CORRECT'
+  | 'QUIZ_WRONG'
+  | 'WATCH_AD'
+  | (string & {});
+
+/**
+ * 보상 종류별 안내 문구 타입
+ *
+ * @property rewardType  보상 종류 이름 (예: "경험치", "포인트")
+ * @property description 해당 보상에 대한 설명 문구
+ */
+export interface RewardDescription {
   rewardType: string;
   description: string;
 }
 
 /**
- * 리워드 데이터 응답 타입
+ * 보상 기준 항목 타입
  *
- * @property rewardItem  리워드 아이템 식별자
- * @property exp         획득 경험치
- * @property point       획득 포인트
+ * @property type  기준 항목 타입 코드
+ * @property item  화면에 표시할 항목 문구 (예: "글을 읽었어요")
+ * @property point 지급 포인트 (0이면 포인트 지급 없음)
+ * @property exp   지급 경험치 (0이면 경험치 지급 없음)
  */
-export interface RewardDataResponse {
-  rewardItem: string;
-  exp: number;
+export interface RewardStandard {
+  type: RewardStandardType;
+  item: string;
   point: number;
+  exp: number;
 }
 
 /**
- * 캐릭터 리워드 정보 응답 타입
+ * 보상 기준표 응답 타입
  *
  * GET /api/characters/standards/reward 응답 구조.
  *
- * @property aboutPointExpInformation 포인트/경험치 안내 정보
- * @property rewardDataResponse       실제 리워드 수치 데이터
+ * @property descriptions 보상 종류별 안내 문구 목록
+ * @property rewards      행동별 보상 기준 목록
  */
 export interface CharacterRewardResponse {
-  aboutPointExpInformation: AboutPointExpInformation;
-  rewardDataResponse: RewardDataResponse;
+  descriptions: RewardDescription[];
+  rewards: RewardStandard[];
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -348,22 +365,32 @@ export const fetchCharacterData = async (): Promise<CharacterData> => {
 };
 
 /**
- * 캐릭터 리워드 정보 조회
+ * 보상 기준표 조회
  *
  * [엔드포인트] GET /api/characters/standards/reward
  *
- * 각 행동(아티클 읽기 등)으로 획득하는 포인트/경험치 기준 정보를 조회함.
+ * 행동별(출석, 글 읽기, 퀴즈, 광고 시청 등) 지급 포인트/경험치 기준과
+ * 보상 종류별 안내 문구를 조회함.
  *
- * @returns 리워드 안내 정보 및 수치 데이터
+ * @returns 보상 안내 문구 목록 및 행동별 보상 기준 목록
  * @throws  네트워크 오류 또는 서버 에러 시 에러
  */
 export const fetchCharacterReward =
   async (): Promise<CharacterRewardResponse> => {
     try {
-      const response = await client.get<CharacterRewardResponse>(
+      const response = await client.get<any>(
         '/api/characters/standards/reward',
       );
-      return response.data;
+
+      // TODO(API): 서버 응답 확인 필요 — data 래퍼 유무 확인 후 아래 분기 정리 가능.
+      // data 래퍼 유무 모두 대응 (다른 API와 동일한 방식)
+      const raw = response.data?.data ?? response.data;
+
+      // 배열이 비어 있거나 누락돼도 화면이 깨지지 않도록 빈 배열로 기본값 처리
+      return {
+        descriptions: raw?.descriptions ?? [],
+        rewards: raw?.rewards ?? [],
+      };
     } catch (error) {
       console.error('[캐릭터 리워드 API] 에러:', error);
       throw error;
