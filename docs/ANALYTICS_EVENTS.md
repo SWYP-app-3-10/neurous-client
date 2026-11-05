@@ -37,8 +37,8 @@
 | `original_article_click` / `article_read_complete`     | 원문 확인 / 다 읽었어요                  | `article_id`, `category`, `entry_source`                                            | `ArticleDetailScreen.tsx`                                |
 | `quiz_start` / `quiz_enter`                            | 퀴즈 시작 버튼 / 퀴즈 화면 진입          | `article_id`, `entry_source`                                                        | 글 상세 화면, `QuizScreen.tsx`                           |
 | `quiz_choice_select` / `quiz_submit` / `quiz_complete` | 선택지 클릭 / 다음 버튼 제출 / 결과 확정 | `article_id`, `quiz_id`, `choice_position`, `is_correct`                            | `QuizScreen.tsx`                                         |
-| `reward_popup_view` / `reward_popup_action`            | 보상 팝업 노출 / 다음 글·퀴즈·확인·닫기  | `reward_source`, `action`, `is_level_up`                                            | 글 상세, 퀴즈, 미션 화면                                 |
-| `level_up_popup_view` / `level_up_popup_confirm`       | 레벨업 팝업 노출/확인                    | `level_before`, `level_after`, `level_result_source`                                | 글 상세, 퀴즈, 미션 화면                                 |
+| `reward_popup_view` / `reward_popup_action`            | 보상 팝업 노출 / 다음 글·퀴즈·확인·닫기  | `reward_source`, `action`, `is_level_up`                                            | 글 상세, 퀴즈, `useAttendanceReward.tsx`(출석)           |
+| `level_up_popup_view` / `level_up_popup_confirm`       | 레벨업 팝업 노출/확인                    | `level_before`, `level_after`, `level_result_source`                                | 글 상세, 퀴즈, `useAttendanceReward.tsx`(출석)           |
 | `character_growth_view`                                | '나의 레벨' 화면 진입                    | `character_level`                                                                   | `CharacterScreen.tsx`                                    |
 | `growth_guide_view`                                    | 성장 가이드 화면 진입                    | `tab`(level/xp_point)                                                               | `CriteriaCheckScreen.tsx`                                |
 | `interest_selected`                                    | 관심분야 선택(최초/변경 동일)            | `interests`                                                                         | `InterestsScreen.tsx`                                    |
@@ -47,7 +47,7 @@
 | `difficulty_recommendation_view/accepted/dismissed`    | 난이도 추천 팝업 노출/수락/거절          | `current_difficulty`, `recommended_difficulty`                                      | `QuizScreen.tsx`                                         |
 | `mission_complete`                                     | 미션 완료 (미완료→완료 전환 시)          | `mission_type`                                                                      | `useMissions.ts`                                         |
 | `point_use_popup_view` / `point_use_confirm`           | 포인트 사용 팝업 노출/사용               | `article_id`, `category`                                                            | `useArticleNavigation.ts`                                |
-| `ad_popup_view` / `ad_watch_complete`                  | 광고 팝업 노출 / 시청 완료               | `article_id`, `category`                                                            | `useArticleNavigation.ts`, `AdLoadingScreen.tsx`         |
+| `ad_popup_view` / `ad_watch_complete`                  | 광고 팝업 노출 / 시청 완료(해제 응답 후) | `article_id`, `category` / `point_amount`(서버 지급값)                              | `useArticleNavigation.ts`, `AdLoadingScreen.tsx`         |
 | `search_result_click`                                  | 검색 결과에서 글 선택                    | `article_id`, `category`                                                            | `SearchScreen.tsx` 외 검색 화면 3곳                      |
 | `my_page_view`                                         | 마이페이지 탭 진입                       | -                                                                                   | `MyPageScreen.tsx`                                       |
 | `notification_center_view/click/read/setting_changed`  | 알림 목록·클릭·읽음·설정 변경            | 알림 수, 읽음 상태, 설정값                                                          | 알림/설정 화면                                           |
@@ -63,11 +63,11 @@
 | 값                            | 의미                                                                                   | 구현 여부                                                 |
 | ----------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------- |
 | `quiz_correct` / `quiz_wrong` | 퀴즈 정답/오답 보상                                                                    | ✅                                                        |
-| `daily_attendance`            | 데일리 출석 보상                                                                       | ✅                                                        |
-| `weekly_attendance`           | 위클리 출석 보상 (일요일 + 서버 출석 기록상 월~토 전부 출석 시에만 데일리와 합산 지급) | ✅ (팝업은 데일리와 합산 노출, 이벤트는 별도 전송)        |
-| `ad_reward`                   | 광고 시청 보상                                                                         | ✅ (`ad_watch_complete`로 별도 추적)                      |
+| `daily_attendance`            | 데일리 출석 보상 (서버가 탐색 진입 시 지급, `attendanceReward` 기준)                   | ✅                                                        |
+| `weekly_attendance`           | 위클리 출석 보상                                                                       | ⚠️ 현재 미전송 (서버가 위클리 합산 여부를 따로 알려주지 않아 데일리와 구분 불가, 2026-11) |
+| `ad_reward`                   | 광고 시청 보상                                                                         | ✅ (`ad_watch_complete`로 별도 추적, 해제 API 응답 후 전송) |
 | `mission_complete`            | 미션 완료 보상                                                                         | ✅                                                        |
-| `article_read`                | 글 읽기 자체에 대한 보상 (경험치만, 화면 진입=완독으로 간주)                           | ✅ (`ArticleDetailScreen.tsx`, 포인트 없이 경험치만 지급) |
+| `article_read`                | 글 읽기 자체에 대한 보상 (경험치만, 서버가 글 상세 첫 진입 시 지급)                    | ✅ (`ArticleDetailScreen.tsx`, 다시 읽는 글은 `xp_amount` 0) |
 
 ### 참고
 
