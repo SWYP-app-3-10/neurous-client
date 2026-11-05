@@ -62,7 +62,7 @@ article_start
 | `reward_history_detail_view` | 보상 내역 상세 펼침                         | `has_xp`, `has_point`                                                                       |
 | `level_up_preview_view`      | 설정의 레벨업 미리보기 노출                 | `preview_level`                                                                             |
 
-`reward_source`는 `article_read`, `quiz_correct`, `quiz_wrong`, `daily_attendance`를 사용합니다. `weekly_attendance`는 서버가 위클리 합산 여부를 따로 알려주지 않아 2026-11부터 전송하지 않습니다(출석 `reward_popup_action`의 `includes_weekly_reward`도 제거). 광고 보상은 팝업이 없으므로 `ad_watch_complete`로 기록합니다. `level_result_source`의 `server`는 서버 판정, `client_estimate`는 현재 클라이언트 계산값입니다.
+`reward_source`는 `article_read`, `quiz_correct`, `quiz_wrong`, `daily_attendance`, `weekly_attendance`를 사용합니다. `weekly_attendance`는 일요일에 나의 레벨 화면의 주간 출석표(서버 `attendance`)상 월~토가 전부 출석이면 데일리와 별도로 전송하며, 수치는 기준값(40P/10XP)입니다. 출석 `reward_popup_action`에는 `includes_weekly_reward`를 함께 보냅니다. 광고 보상은 팝업이 없으므로 `ad_watch_complete`로 기록합니다. `level_result_source`의 `server`는 서버 판정, `client_estimate`는 현재 클라이언트 계산값입니다.
 
 `reward_popup_action.action` 값:
 
