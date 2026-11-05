@@ -88,7 +88,7 @@ export const useArticleNavigation = ({
 
   // 중복 클릭 방지 플래그 (state 대신 ref 사용 — 리렌더링 없이 즉시 갱신)
   const isProcessingRef = useRef(false);
-  const { points: storePoints } = usePointStore();
+  const { points: storePoints, setPoints } = usePointStore();
 
   /**
    * 아티클 카드 클릭 핸들러
@@ -266,14 +266,30 @@ export const useArticleNavigation = ({
                     purchaseResponse,
                   );
 
+                  // TODO(API): 서버 응답 확인 필요 — 해제 결과가 data 래퍼 안에 오는지 확인할 것
+                  //            (래퍼 없이 오면 purchaseResponse 자체가 해제 결과).
+                  const purchaseResult = purchaseResponse?.data;
+
+                  // 서버가 계산한 처리 후 최종 잔액으로 로컬 포인트를 맞춘다.
+                  // (예전에는 포인트 해제 시 로컬 차감이 없어서 앱 잔액이 서버보다 커지는 문제가 있었음)
+                  if (typeof purchaseResult?.totalPoint === 'number') {
+                    setPoints(purchaseResult.totalPoint);
+                  }
+
+                  // ALREADY_OWNED: 이미 해제된 글이라 차감이 없었으므로 "포인트 사용" 토스트를 띄우지 않는다.
+                  const isAlreadyOwned =
+                    purchaseResult?.purchaseStatus === 'ALREADY_OWNED';
+
                   // 구매 성공 → ArticleDetail 화면으로 이동
                   navigation.navigate(RouteNames.FULL_SCREEN_STACK, {
                     screen: RouteNames.ARTICLE_DETAIL,
                     params: {
                       articleId,
                       returnTo,
-                      openType: 'point',
+                      openType: isAlreadyOwned ? undefined : 'point',
                       entrySource,
+                      // 토스트 문구에 실제 차감 포인트를 표시하기 위해 서버값 전달
+                      usedPoint: purchaseResult?.usedPoint,
                     },
                   });
                 } catch (error: any) {
@@ -340,7 +356,15 @@ export const useArticleNavigation = ({
         Alert.alert('오류', '글 접근 권한을 확인하는 중 오류가 발생했습니다.');
       }
     },
-    [showModal, hideModal, navigation, returnTo, entrySource, storePoints],
+    [
+      showModal,
+      hideModal,
+      navigation,
+      returnTo,
+      entrySource,
+      storePoints,
+      setPoints,
+    ],
   );
 
   return { handleArticlePress };
