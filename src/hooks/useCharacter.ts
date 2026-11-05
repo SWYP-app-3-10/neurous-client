@@ -72,12 +72,12 @@ export const useCharacterData = () => {
 };
 
 /**
- * 캐릭터 리워드 정보 조회 훅
+ * 보상 기준표 조회 훅
  *
- * fetchCharacterReward를 호출해 각 행동별 포인트/경험치
- * 획득 기준 정보를 가져옴.
+ * fetchCharacterReward를 호출해 행동별 포인트/경험치 지급 기준(rewards)과
+ * 보상 종류별 안내 문구(descriptions)를 가져옴.
  *
- * 사용처: CharacterScreen 리워드 안내 섹션
+ * 사용처: PointCriteriaScreen (캐릭터 > 기준 확인 > 경험치/포인트)
  */
 export const useCharacterReward = () => {
   return useQuery<CharacterRewardResponse>({
