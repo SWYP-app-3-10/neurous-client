@@ -111,6 +111,7 @@ sequenceDiagram
 - 서버는 출석 처리 중 오류가 나도 탐색 목록은 정상 응답하고, 이때 `attendanceReward`는 `null`입니다.
 - React Query는 같은 응답 객체를 캐시에서 계속 재사용하므로, `useAttendanceReward`가 처리한 보상 객체를 모듈 스코프 `WeakSet`에 기록해 같은 보상으로 모달이 두 번 뜨지 않게 합니다.
 - 보상 필드가 비어 있으면 데일리 기준값(10P/5XP)으로 대체합니다.
+- 위클리 출석 여부는 분석 이벤트 구분용으로만 판정합니다. 일요일에 나의 레벨 화면의 주간 출석표(`GET /api/characters/me`의 `attendance`)상 월~토가 전부 출석이면 `weekly_attendance` 이벤트를 별도로 남깁니다. 지급·잔액에는 영향이 없습니다.
 - **동작 변화**: 홈만 보고 앱을 닫으면 출석 팝업이 뜨지 않고, 탐색 탭에 들어가야 뜹니다(서버 명세 기준).
 - 레벨업 여부 추정 방식은 [`LEVEL_UP_FLOW.md`](./LEVEL_UP_FLOW.md)의 "4.2 일일·위클리 출석" 참고.
 
