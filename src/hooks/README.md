@@ -11,7 +11,7 @@
 
 | 파일 | 역할 |
 |------|------|
-| `useCharacter.ts` | 캐릭터 정보, 리워드, 통합 정보 조회 |
+| `useCharacter.ts` | 캐릭터 정보, 보상 기준표, 통합 정보 조회 |
 | `useMissions.ts` | 미션 목록 조회 및 완료 처리 |
 | `useExploreContents.ts` | 홈/탐색 콘텐츠 목록 |
 | `useSearchContents.ts` | 검색 결과 |
@@ -34,6 +34,7 @@
 | `useArticleNavigation.ts` | 아티클 화면 전환 로직 |
 | `useQuizButton.ts` | 퀴즈 버튼 상태 관리 |
 | `useScrollToQuiz.ts` | 퀴즈 위치로 스크롤 |
+| `useAttendanceReward.tsx` | 서버 출석 보상(탐색 응답 `attendanceReward`) 안내 — 잔액 동기화, 중복 표시 방지, 출석/레벨업 모달 |
 
 ---
 
@@ -61,7 +62,7 @@ const { data: me } = useCharacterMe();
 | 훅 | staleTime | gcTime | refetchOnMount | 설명 |
 |----|----------|--------|----------------|------|
 | `useCharacterData` | 5분 | 10분 | `always` | 캐릭터 기본 정보 |
-| `useCharacterReward` | 5분 | 10분 | - | 리워드 정보 |
+| `useCharacterReward` | 5분 | 10분 | - | 보상 기준표 (기준 확인 화면 `PointCriteriaScreen`) |
 | `useCharacterMe` | 5분 | 10분 | `always` | 성장·출석·미션 통합 |
 
 > 💡 **staleTime vs gcTime**
