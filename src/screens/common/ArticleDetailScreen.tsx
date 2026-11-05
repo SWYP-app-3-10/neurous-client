@@ -8,22 +8,22 @@
  *   1. 글 내용 표시 (API로 조회)
  *   2. 광고를 통해 열린 글인 경우 토스트 메시지 표시
  *   3. 원문 기사 확인하기 버튼 (현재는 테스트로 네이버에 연결, 추후 실제 원문 URL로 교체)
- *   4. "다 읽었어요" 버튼 → 글 읽기 보상 지급 + 다음 행동 선택 모달 표시
+ *   4. "다 읽었어요" 버튼 → 글 읽기 보상 안내 + 다음 행동 선택 모달 표시
  *
- * 보상 처리 방식 (트리거 시점이 핵심):
- *   - 글 읽기 보상(5xp)은 "화면 진입 시"가 아니라 "퀴즈를 풀지 않고 이 화면을 벗어날 때" 지급된다.
- *     * fetchContentDetail 호출 자체가 서버의 "완독 처리"를 겸하고 있어서
- *       (마이페이지 읽은 글 목록에 퀴즈 미응시 글도 표시되는 이유), 별도 서버 API 없이
- *       클라이언트에서 보상만 로컬로 지급한다.
- *     * "다 읽었어요" 버튼을 눌러 다음 행동 선택 모달을 연 경우(hasShownReadRewardRef):
- *       보상은 이 모달에서 이미 보여줬으므로, 화면을 벗어날 때 별도 팝업을 또 띄우지 않는다.
- *       (모달에서 "퀴즈 풀고 더 얻기"를 선택해 QuizScreen으로 이동한 경우도 동일 — 그 뒤에 뜨는
- *       퀴즈 정답/오답 팝업의 25XP/15XP는 이 5xp를 포함한 합산값이다)
- *     * "다 읽었어요"를 누르지 않고 뒤로가기 등으로 이탈한 경우: 경험치 획득 팝업을 띄우며 5xp 지급.
+ * 보상 처리 방식:
+ *   - 글 읽기 보상(경험치)은 서버가 "글 상세 진입 시점"(fetchContentDetail)에 지급한다.
+ *     * 처음 읽는 글이면 응답에 reward가 담겨 오고, 다시 읽는 글이면 reward가 null이다.
+ *       (무료/포인트/광고 해제 여부와 무관하게 동일하게 지급됨)
+ *     * 클라이언트는 지급을 판단하지 않고, 응답의 reward 기준으로 로컬 경험치만 맞춘 뒤
+ *       보상 안내(모달/팝업)만 담당한다.
+ *     * "다 읽었어요" 버튼을 누르면(hasShownReadRewardRef): 받은 보상을 다음 행동 선택 모달에서 보여준다.
+ *       이번에 받은 보상이 없으면(다시 읽는 글) 보상 문구 없이 같은 모달을 띄운다.
+ *     * "다 읽었어요"를 누르지 않고 뒤로가기 등으로 이탈한 경우: 받은 보상이 있으면
+ *       경험치 획득 팝업으로 안내한다 (지급은 진입 시 이미 끝났으므로 안내 역할만 함).
  *     * 이동 방식과 무관하게 React Navigation 스택 구조상 퀴즈로 push해도 이 화면은
  *       언마운트되지 않고 blur만 되므로, useFocusEffect의 cleanup으로 이탈을 감지한다.
- *     * AsyncStorage에 글 ID별로 지급 여부를 기록해 중복 지급 방지 (퀴즈 경로/이탈 경로 공통 dedup)
- *   - 퀴즈 자체 보상(서버값)은 QuizScreen에서 퀴즈 제출 성공 시 별도로 지급 (이 화면과 무관, 그대로 유지)
+ *   - 퀴즈 보상(서버값)은 QuizScreen에서 퀴즈 제출 성공 시 별도로 지급된다.
+ *     (글 읽기 경험치는 더 이상 퀴즈 보상에 합산되지 않음)
  *
  * 제거된 기능:
  *   - 난이도별 읽기 시간 타이머
@@ -71,14 +71,17 @@ import {
   useShowRewardModal,
   useHideModal,
 } from '../../store/modalStore';
-import { fetchContentDetail, ContentDetail } from '../../api/missionApi';
+import {
+  fetchContentDetail,
+  ContentDetail,
+  EarnedReward,
+} from '../../api/missionApi';
 import { getUserInfo } from '../../services/authService';
 import ArticleContent from '../../components/ArticleContent';
 import { logEvent } from '../../services/analyticsService';
 import { trackEvent } from '../../services/mixpanelService';
 import { useOnboardingStore } from '../../store/onboardingStore';
 import { LevelCategoryNames } from '../../types/interests';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useExperienceStore } from '../../store/experienceStore';
 import { ExperienceModalContent } from '../../components/ArticlePointModalContent';
 import { Modal_IMG } from '../../icons';
@@ -99,6 +102,26 @@ type ArticleDetailRouteProp = RouteProp<
   FullScreenStackParamList,
   typeof RouteNames.ARTICLE_DETAIL
 >;
+
+// ──────────────────────────────────────────────
+// 헬퍼
+// ──────────────────────────────────────────────
+
+/**
+ * 서버가 내려준 글 읽기 보상에서 화면에 표시할 경험치를 꺼낸다.
+ *
+ * TODO(API): 서버 응답 확인 필요 — reward의 경험치 필드명(earnedExp)을 확인할 것.
+ *            경험치 필드가 없으면 보상 기준값(ARTICLE_READ_EXPERIENCE, 5xp)으로 대체한다.
+ *
+ * @param reward 글 상세 응답의 reward (이번에 지급된 보상이 없으면 null)
+ * @returns      표시할 경험치 (보상이 없으면 0)
+ */
+const getReadRewardExp = (reward: EarnedReward | null): number => {
+  if (!reward) {
+    return 0;
+  }
+  return reward.earnedExp ?? ARTICLE_READ_EXPERIENCE;
+};
 
 const ArticleDetailScreen = () => {
   const route = useRoute<ArticleDetailRouteProp>();
@@ -162,93 +185,73 @@ const ArticleDetailScreen = () => {
   /**
    * 글 상세 API가 성공적으로 로드됐는지 여부
    *
-   * 로드 실패/에러 상태로 화면을 벗어날 때는 보상을 지급하지 않기 위한 가드
+   * 로드 실패/에러 상태로 화면을 벗어날 때는 보상 안내를 띄우지 않기 위한 가드
    */
   const hasLoadedContentRef = useRef(false);
 
   /**
-   * "다 읽었어요" 버튼을 눌러 보상 모달을 이미 보여줬는지 여부
+   * 글 상세 진입 시 서버가 지급한 글 읽기 보상
+   *
+   * 처음 읽는 글이면 값이 있고, 다시 읽는 글이면 null.
+   * "다 읽었어요" 모달과 이탈 시 팝업에서 이 값을 그대로 보여준다.
+   */
+  const readRewardRef = useRef<EarnedReward | null>(null);
+
+  /**
+   * 글 읽기 보상 안내를 이미 보여줬는지 여부
    *
    * true면 화면 이탈(blur) 시 별도 글 읽기 보상 팝업을 띄우지 않는다.
-   * (모달 안의 3가지 액션 중 무엇을 골랐든, 보상은 "다 읽었어요"를 누른 시점에
-   *  이미 조용히 지급하고 모달로 보여줬기 때문)
+   * ("다 읽었어요" 모달에서 이미 보여줬거나, 이탈 팝업을 이미 한 번 띄운 경우)
    */
   const hasShownReadRewardRef = useRef(false);
 
   // ──────────────────────────────────────────────
-  // 글 읽기 보상 지급 함수
+  // 글 읽기 보상 안내 팝업 함수
   // ──────────────────────────────────────────────
 
   /**
-   * 글 읽기 보상(경험치 5xp)을 지급한다.
+   * "다 읽었어요"를 누르지 않고 화면을 벗어날 때 글 읽기 보상 획득을 안내한다.
    *
-   * 트리거 시점 (화면 진입 시가 아님에 주의):
-   *   1. 퀴즈 풀기 버튼을 눌러 이동하는 시점 → silent: true (팝업 없이 조용히 store에만 반영,
-   *      QuizScreen의 정답/오답 팝업이 이 5xp를 포함한 합산값을 표시하기 때문)
-   *   2. 퀴즈로 이어지지 않고 화면을 벗어나는 시점(useFocusEffect cleanup) → silent: false
-   *      (경험치 획득 팝업을 띄우며 지급)
-   *
-   * 같은 글은 평생 한 번만 지급되도록 AsyncStorage로 dedup 처리하며,
-   * 이 dedup은 퀴즈 경로/이탈 경로 양쪽에 공통으로 적용된다.
+   * 실제 지급은 글 상세 진입 시점에 서버가 이미 처리했으므로(readRewardRef),
+   * 여기서는 지급하지 않고 팝업과 분석 이벤트만 담당한다.
+   * 이번에 받은 보상이 없으면(다시 읽는 글) 아무것도 하지 않는다.
    */
-  const grantArticleReadReward = useCallback(
-    async (options: { silent: boolean }) => {
-      if (!articleId || !contentDetail) {
-        return;
-      }
+  const showArticleReadRewardPopup = useCallback(() => {
+    if (!articleId || !contentDetail || !readRewardRef.current) {
+      return;
+    }
 
-      const readRewardKey = `@article_read_reward_${articleId}`;
-      const alreadyRewarded = await AsyncStorage.getItem(readRewardKey);
-      if (alreadyRewarded) {
-        return;
-      }
+    const rewardProperties = {
+      article_id: articleId,
+      category: contentDetail.categoryName,
+      reward_type: 'xp',
+      reward_source: 'article_read',
+      xp_amount: getReadRewardExp(readRewardRef.current),
+      point_amount: 0,
+      is_level_up: false,
+      modal_variant: 'compact',
+    };
+    logEvent('reward_popup_view', rewardProperties);
+    trackEvent('reward_popup_view', rewardProperties);
 
-      await AsyncStorage.setItem(readRewardKey, 'true');
-      addExperience(ARTICLE_READ_EXPERIENCE);
-
-      // 캐릭터 탭 진입 전 미리 최신 정보를 백그라운드로 받아둠 (silent 여부와 무관하게
-      // 경험치는 이미 지급됐으므로 두 경로 모두에서 호출)
-      prefetchCharacterAfterReward();
-      // "받은 내역 확인하기" 화면도 같은 시점에 함께 프리페치
-      prefetchPointHistoryAfterReward();
-
-      if (options.silent) {
-        // 퀴즈로 이어지는 경로: 팝업/분석 이벤트 없이 store에만 조용히 반영
-        // (퀴즈 결과 팝업 쪽에서 합산된 값을 보여주므로 여기서 별도로 노출하지 않는다)
-        return;
-      }
-
-      const rewardProperties = {
-        article_id: articleId,
-        category: contentDetail.categoryName,
-        reward_type: 'xp',
-        reward_source: 'article_read',
-        xp_amount: ARTICLE_READ_EXPERIENCE,
-        point_amount: 0,
-        is_level_up: false,
-        modal_variant: 'compact',
-      };
-      logEvent('reward_popup_view', rewardProperties);
-      trackEvent('reward_popup_view', rewardProperties);
-
-      // 글 읽기 보상 팝업 표시 (경험치만, 포인트 없음)
-      // 시안 지시대로 배경 터치로는 닫히지 않도록 처리 (확인 버튼으로만 닫힘)
-      showModal({
-        title: '경험치 획득!',
-        image: <Modal_IMG />,
-        titleStyle: {
-          ...Heading_20EB_Round,
-        },
-        titleDescriptionGapSize: scaleWidth(20),
-        closeOnBackdropPress: false,
-        children: React.createElement(ExperienceModalContent, {
-          articleRead: true,
-        }),
-        primaryButton: { title: '확인', onPress: () => {} },
-      });
-    },
-    [articleId, contentDetail, addExperience, showModal],
-  );
+    // 글 읽기 보상 안내 팝업 표시 (경험치만, 포인트 없음)
+    // 참고: ExperienceModalContent는 기준값(ARTICLE_READ_EXPERIENCE, 5xp)을 고정으로 표시한다.
+    //       서버 지급값이 기준값과 달라지면 컴포넌트에 값을 넘기도록 수정이 필요하다.
+    // 시안 지시대로 배경 터치로는 닫히지 않도록 처리 (확인 버튼으로만 닫힘)
+    showModal({
+      title: '경험치 획득!',
+      image: <Modal_IMG />,
+      titleStyle: {
+        ...Heading_20EB_Round,
+      },
+      titleDescriptionGapSize: scaleWidth(20),
+      closeOnBackdropPress: false,
+      children: React.createElement(ExperienceModalContent, {
+        articleRead: true,
+      }),
+      primaryButton: { title: '확인', onPress: () => {} },
+    });
+  }, [articleId, contentDetail, showModal]);
 
   // ──────────────────────────────────────────────
   // Effect 1: 글 상세 정보 API 조회
@@ -268,9 +271,9 @@ const ArticleDetailScreen = () => {
    *   - 사용자 정보 없음: "사용자 정보를 찾을 수 없습니다" 에러
    *   - API 실패: "글을 불러오는데 실패했습니다" 에러
    *
-   * 주의: 이 Effect는 API 조회와 article_start 트래킹만 담당한다.
-   * 글 읽기 보상 지급은 여기서 하지 않고, 퀴즈 이동/화면 이탈 시점에 처리한다
-   * (grantArticleReadReward 참고).
+   * 글 읽기 보상:
+   *   서버가 이 API 호출 시점에 이미 지급하므로, 응답의 reward를 readRewardRef에 보관하고
+   *   로컬 경험치만 서버 지급값만큼 맞춘다. (보상 안내는 "다 읽었어요"/화면 이탈 시점에 처리)
    */
   useEffect(() => {
     const loadContentDetail = async () => {
@@ -300,6 +303,17 @@ const ArticleDetailScreen = () => {
           setContentDetail(response.data);
           hasLoadedContentRef.current = true;
 
+          // 글 읽기 보상: 서버가 이미 지급했으므로 로컬 상태만 맞춘다.
+          // (처음 읽는 글일 때만 값이 있고, 다시 읽는 글이면 null)
+          const readReward = response.data.reward ?? null;
+          readRewardRef.current = readReward;
+          if (readReward) {
+            addExperience(getReadRewardExp(readReward));
+            // 캐릭터 탭 / "받은 내역 확인하기" 화면 진입 전 최신 정보를 미리 받아둠
+            prefetchCharacterAfterReward();
+            prefetchPointHistoryAfterReward();
+          }
+
           // Mixpanel: 콘텐츠 상세 페이지 진입
           const userDifficulty = useOnboardingStore.getState().difficulty;
           trackEvent('article_start', {
@@ -320,14 +334,14 @@ const ArticleDetailScreen = () => {
     };
 
     loadContentDetail();
-  }, [articleId, isFromHome, entrySource]);
+  }, [articleId, isFromHome, entrySource, addExperience]);
 
   // ──────────────────────────────────────────────
-  // Effect 1-1: 화면 이탈 시 글 읽기 보상 지급 (퀴즈로 이어지지 않은 경우)
+  // Effect 1-1: 화면 이탈 시 글 읽기 보상 안내 ("다 읽었어요"를 누르지 않은 경우)
   // ──────────────────────────────────────────────
 
   /**
-   * 이 화면이 포커스를 잃을 때(blur) 글 읽기 보상을 지급한다.
+   * 이 화면이 포커스를 잃을 때(blur) 글 읽기 보상 획득을 안내한다.
    *
    * useFocusEffect의 cleanup을 쓰는 이유:
    *   - React Navigation 스택 구조상 퀴즈 화면으로 push해도 이 화면은 언마운트되지 않고
@@ -336,17 +350,19 @@ const ArticleDetailScreen = () => {
    *     "화면을 벗어나는 모든 경우"를 감지할 수 있다.
    *
    * hasShownReadRewardRef로 분기:
-   *   - "다 읽었어요"를 눌러 모달을 이미 띄운 경우: 거기서 조용히 지급했으므로 여기서는 스킵
-   *   - 그 외 이탈(뒤로가기 등): 여기서 팝업과 함께 지급
+   *   - 이미 안내한 경우("다 읽었어요" 모달 또는 이전 이탈 팝업): 스킵
+   *   - 그 외 이탈(뒤로가기 등): 받은 보상이 있으면 팝업으로 한 번만 안내
    */
   useFocusEffect(
     useCallback(() => {
       return () => {
         if (!hasShownReadRewardRef.current && hasLoadedContentRef.current) {
-          grantArticleReadReward({ silent: false });
+          // 같은 화면에서 blur가 여러 번 일어나도 팝업은 한 번만 뜨도록 먼저 표시해 둔다
+          hasShownReadRewardRef.current = true;
+          showArticleReadRewardPopup();
         }
       };
-    }, [grantArticleReadReward]),
+    }, [showArticleReadRewardPopup]),
   );
 
   // ──────────────────────────────────────────────
@@ -432,18 +448,21 @@ const ArticleDetailScreen = () => {
    *
    * 처리 흐름:
    *   1. hasShownReadRewardRef를 true로 세팅 (화면 이탈 시 별도 글 읽기 팝업이 뜨지 않도록)
-   *   2. 글 읽기 보상(5xp)을 조용히(팝업 없이) 지급 — 아래 모달에서 직접 보여주므로
-   *      grantArticleReadReward 자체의 팝업은 띄우지 않는다
-   *   3. 레벨업 여부를 임시로 추정(MissionScreen과 동일한 방식) 후,
+   *   2. 진입 시 서버가 지급한 보상(readRewardRef)을 꺼낸다 — 다시 읽는 글이면 보상 없음
+   *   3. 보상이 있으면 레벨업 여부를 임시로 추정한 뒤,
    *      "다음 글 보기 / 퀴즈 풀고 더 얻기 / 지금은 괜찮아요" 액션 모달 표시
    *      (레벨업이면 상단 이미지/문구만 레벨업 UI로 전환 — 버튼 구성은 동일하게 유지)
+   *      보상이 없으면 보상 문구/칩 없이 같은 버튼 구성의 모달을 띄운다.
    *
    * 주의:
    *   - 완독 체크(서버)와 퀴즈 자체의 보상 지급은 QuizScreen의 퀴즈 제출 버튼에서 처리한다.
    */
   const handlePressDoneReadingButton = async () => {
     hasShownReadRewardRef.current = true;
-    await grantArticleReadReward({ silent: true });
+
+    // 진입 시 서버가 지급한 글 읽기 보상 (다시 읽는 글이면 0)
+    const readRewardExp = getReadRewardExp(readRewardRef.current);
+    const hasReadReward = readRewardExp > 0;
 
     const articleProperties = {
       article_id: articleId,
@@ -453,44 +472,49 @@ const ArticleDetailScreen = () => {
     logEvent('article_read_complete', articleProperties);
     trackEvent('article_read_complete', articleProperties);
 
-    // 글 읽기 보상으로 레벨업이 발생하는지 임시로 추정한다.
-    // 글 읽기도 출석과 마찬가지로 서버에 보상 지급을 알리는 API가 없어서
-    // 서버가 레벨업 여부를 알려줄 수 없다 (docs/LEVEL_UP_FLOW.md 참고).
-    // 정식 해결 전까지의 임시 조치.
+    // 글 읽기 보상으로 레벨업이 발생했는지 임시로 추정한다.
+    // 서버는 상세 진입 시점에 이미 경험치를 지급했으므로, 서버의 현재 경험치에서
+    // 이번 보상을 뺀 "지급 전 경험치" 기준 레벨과 현재 레벨을 비교한다.
+    // TODO(API): 서버 응답 확인 필요 — 글 상세 응답에 레벨업 정보가 함께 오면
+    //            이 클라이언트 추정을 제거하고 서버값을 사용할 것 (docs/LEVEL_UP_FLOW.md 참고).
     let isLevelUp = false;
     let newLevelData: (typeof levelList)[number] | undefined;
     let levelBefore: number | null = null;
     let levelAfter: number | null = null;
-    try {
-      const { currentLevel, currentExp, levelStandard } =
-        await fetchCharacterData();
-      levelBefore = currentLevel;
-      if (levelStandard && levelStandard.length > 0) {
-        const predictedExp = currentExp + ARTICLE_READ_EXPERIENCE;
-        let predictedStandard: (typeof levelStandard)[number] | null = null;
-        for (let i = levelStandard.length - 1; i >= 0; i--) {
-          if (predictedExp >= levelStandard[i].exp) {
-            predictedStandard = levelStandard[i];
-            break;
+    if (hasReadReward) {
+      try {
+        const { currentLevel, currentExp, levelStandard } =
+          await fetchCharacterData();
+        levelBefore = currentLevel;
+        if (levelStandard && levelStandard.length > 0) {
+          const expBeforeReward = Math.max(0, currentExp - readRewardExp);
+          let standardBefore: (typeof levelStandard)[number] | null = null;
+          // levelStandard는 오름차순 배열 → 역순 순회해 처음으로 >= exp를 만족하는 항목이 해당 레벨
+          for (let i = levelStandard.length - 1; i >= 0; i--) {
+            if (expBeforeReward >= levelStandard[i].exp) {
+              standardBefore = levelStandard[i];
+              break;
+            }
+          }
+          const match = standardBefore?.characterLevel.match(/LEVEL_(\d+)/);
+          const levelBeforeReward = match ? parseInt(match[1], 10) : null;
+          if (levelBeforeReward && currentLevel > levelBeforeReward) {
+            isLevelUp = true;
+            levelBefore = levelBeforeReward;
+            levelAfter = currentLevel;
+            newLevelData = levelList.find(level => level.id === currentLevel);
           }
         }
-        const match = predictedStandard?.characterLevel.match(/LEVEL_(\d+)/);
-        const predictedLevel = match ? parseInt(match[1], 10) : null;
-        if (predictedLevel && predictedLevel > currentLevel) {
-          isLevelUp = true;
-          levelAfter = predictedLevel;
-          newLevelData = levelList.find(level => level.id === predictedLevel);
-        }
+      } catch (error) {
+        console.error('글 읽기 레벨업 추정 실패:', error);
       }
-    } catch (error) {
-      console.error('글 읽기 레벨업 추정 실패:', error);
     }
 
     const rewardProperties = {
       ...articleProperties,
       reward_type: 'xp',
       reward_source: 'article_read',
-      xp_amount: ARTICLE_READ_EXPERIENCE,
+      xp_amount: readRewardExp,
       point_amount: 0,
       is_level_up: isLevelUp,
       modal_variant: 'split',
@@ -537,7 +561,10 @@ const ArticleDetailScreen = () => {
       imageSize:
         isLevelUp && newLevelData ? styles.levelUpCharacterImage : undefined,
       closeOnBackdropPress: false,
-      // 상단 연보라 블록: 레벨업이면 축하 문구, 아니면 기존 "+25 XP" 헤드라인
+      // 상단 연보라 블록
+      //   - 레벨업: 축하 문구
+      //   - 보상 있음: "+N XP" 헤드라인
+      //   - 보상 없음(다시 읽는 글): 완독 안내 문구만 표시
       topContent:
         isLevelUp && newLevelData ? (
           <>
@@ -545,36 +572,42 @@ const ArticleDetailScreen = () => {
             <Spacer num={6} />
             <Text style={styles.levelUpTitleText}>{newLevelData.title}</Text>
           </>
-        ) : (
+        ) : hasReadReward ? (
           <>
             <Text
               style={[styles.rewardModalXpText, { color: COLORS.puple.main }]}
             >
-              + {ARTICLE_READ_EXPERIENCE} XP
+              + {readRewardExp} XP
             </Text>
             <Spacer num={8} />
             <Text style={styles.rewardModalDescriptionText}>
               경험치를 획득했어요!
             </Text>
           </>
+        ) : (
+          // TODO(QA): Figma 보상 없는(다시 읽는 글) 완독 모달 시안 확인 필요 — 문구/스타일 임시값
+          <Text style={styles.rewardModalDescriptionText}>
+            글을 다 읽었어요!
+          </Text>
         ),
       // 레벨업이면 하단 흰 블록의 칩 "위"에 "+XP" 문구를 추가로 보여준다
       // (상단 블록이 축하 문구로 채워지면서 XP 표시가 이 자리로 내려온다)
       bottomTopContent:
         isLevelUp && newLevelData ? (
-          <Text style={styles.levelUpXpText}>
-            + {ARTICLE_READ_EXPERIENCE} XP
-          </Text>
+          <Text style={styles.levelUpXpText}>+ {readRewardExp} XP</Text>
         ) : undefined,
-      // 리워드 칩 — 이 시점에 실제로 지급되는 보상은 글 읽기 경험치 하나뿐이라
-      // 그 값만 보여준다 (미션 완료/데일리 출석 등 다른 보상은 실제로 지급되지 않음)
-      rewards: [
-        {
-          label: '글 읽기',
-          value: ARTICLE_READ_EXPERIENCE,
-          unit: 'XP',
-        },
-      ],
+      // 리워드 칩 — 이 글에서 실제로 지급된 보상은 글 읽기 경험치 하나뿐이라
+      // 그 값만 보여준다 (미션 완료/데일리 출석 등 다른 보상은 이 시점에 지급되지 않음)
+      // 다시 읽는 글이라 받은 보상이 없으면 칩을 표시하지 않는다.
+      rewards: hasReadReward
+        ? [
+            {
+              label: '글 읽기',
+              value: readRewardExp,
+              unit: 'XP',
+            },
+          ]
+        : [],
       // 버튼 구성은 레벨업 여부와 무관하게 동일하게 유지한다
       // (다이어그램상 글 읽기 레벨업 모달은 "다음 글 보기 / 퀴즈 풀기" 둘 다 유지 —
       //  퀴즈/출석 레벨업 모달이 버튼 1개로 줄어드는 것과는 다른 패턴)
