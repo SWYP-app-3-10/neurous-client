@@ -770,12 +770,18 @@ const QuizScreen: React.FC = () => {
 
     // 아티클 "다 읽었어요" 보상 모달과 같은 공용 컴포넌트를 사용한다. 다만 퀴즈를
     // 이미 풀고 난 직후라 "퀴즈 풀고 더 얻기" 보조 액션은 표시하지 않는다.
-    const exp = quizResult?.isAnswerCorrect
-      ? QUIZ_CORRECT_EXPERIENCE
-      : QUIZ_INCORRECT_EXPERIENCE;
-    const point = quizResult?.isAnswerCorrect
-      ? QUIZ_CORRECT_POINT
-      : QUIZ_INCORRECT_POINT;
+    //
+    // 칩에 표시할 보상은 퀴즈 제출 API가 실제로 지급한 값(earnedReward)을 우선 사용한다.
+    // 서버 보상 값을 받지 못한 경우에만 config/rewards.ts 기준값(정답/오답)으로 대체한다.
+    // (기준값만 쓰면 서버 보상 정책이 바뀔 때 실제 지급액과 표시가 어긋나기 때문)
+    const exp =
+      earnedReward?.exp ??
+      (quizResult?.isAnswerCorrect
+        ? QUIZ_CORRECT_EXPERIENCE
+        : QUIZ_INCORRECT_EXPERIENCE);
+    const point =
+      earnedReward?.point ??
+      (quizResult?.isAnswerCorrect ? QUIZ_CORRECT_POINT : QUIZ_INCORRECT_POINT);
 
     // 이번 제출로 레벨업이 발생했으면(levelUpStore에 기록돼있으면) 폭죽 UI 대신
     // 레벨업 UI(캐릭터 이미지 + "축하해요! 레벨 업!")로 바꿔서 보여준다.
