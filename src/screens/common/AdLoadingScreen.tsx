@@ -7,8 +7,9 @@
  *   1. 화면 진입 시 리워드 광고 자동 로드
  *   2. 광고 로드 완료 시 자동으로 광고 표시
  *   3. 사용자가 광고를 끝까지 시청하면 보상 획득
- *   4. 보상 획득 시 포인트 추가 + 서버에 콘텐츠 구매 요청
- *   5. 구매 성공 시 ArticleDetailScreen으로 이동
+ *   4. 보상 획득 후 광고가 닫히면 서버에 콘텐츠 해제 요청
+ *      (광고 보상 지급과 포인트 차감은 서버가 처리하고, 응답의 최종 잔액으로 로컬 포인트를 맞춤)
+ *   5. 해제 성공 시 ArticleDetailScreen으로 이동
  *
  * 예외 처리:
  *   - 광고 로드 실패: 에러 알림 후 뒤로가기
@@ -27,7 +28,6 @@ import { COLORS } from '../../styles/global';
 import { FullScreenStackParamList } from '../../navigation/types';
 import { RouteNames } from '../../../routes';
 import { usePointStore } from '../../store/pointStore';
-import { AD_REWARD_POINTS } from '../../config/rewards';
 import { purchaseContentWithAd } from '../../api/missionApi';
 import { getUserInfo } from '../../services/authService';
 import { REWARDED_AD_UNIT_ID } from '../../config/adConfig';
@@ -39,7 +39,7 @@ type NavigationProp = NativeStackNavigationProp<FullScreenStackParamList>;
 const AdLoadingScreen = () => {
   const route = useRoute();
   const navigation = useNavigation<NavigationProp>();
-  const { addPoints } = usePointStore();
+  const { setPoints } = usePointStore();
 
   // ──────────────────────────────────────────────
   // Route Params
@@ -89,9 +89,6 @@ const AdLoadingScreen = () => {
 
   /** 사용자가 보상을 획득했는지 여부 (광고 끝까지 시청 완료) */
   const [hasEarnedReward, setHasEarnedReward] = useState(false);
-
-  /** 포인트를 이미 추가했는지 여부 (중복 방지) */
-  const hasAddedPointsRef = useRef(false);
 
   /** 콘텐츠를 이미 구매했는지 여부 (중복 API 호출 방지) */
   const hasPurchasedRef = useRef(false);
@@ -237,7 +234,6 @@ const AdLoadingScreen = () => {
 
       setIsAdShowing(true);
       setHasEarnedReward(false);
-      hasAddedPointsRef.current = false; // 새 광고 시청 시 리셋
 
       try {
         show();
@@ -250,37 +246,7 @@ const AdLoadingScreen = () => {
   }, [isLoaded, isAdShowing, show, navigation, error]);
 
   // ──────────────────────────────────────────────
-  // Effect 5: 보상 획득 시 포인트 추가
-  // ──────────────────────────────────────────────
-
-  /**
-   * 광고 시청 완료 시 포인트를 추가한다.
-   *
-   * hasAddedPointsRef로 중복 포인트 추가를 방지한다.
-   *
-   * 주의:
-   *   - 포인트는 로컬 상태(pointStore)에만 추가됨
-   *   - 서버 동기화는 purchaseContentWithAd API에서 처리
-   */
-  useEffect(() => {
-    if (hasEarnedReward && !hasAddedPointsRef.current) {
-      hasAddedPointsRef.current = true;
-      addPoints(AD_REWARD_POINTS);
-
-      // Mixpanel: 광고 시청 완료
-      const adRewardProperties = {
-        article_id: articleId,
-        reward_type: 'point',
-        reward_source: 'ad_reward',
-        point_amount: AD_REWARD_POINTS,
-      };
-      logEvent('ad_watch_complete', adRewardProperties);
-      trackEvent('ad_watch_complete', adRewardProperties);
-    }
-  }, [hasEarnedReward, addPoints, articleId]);
-
-  // ──────────────────────────────────────────────
-  // Effect 6: 콘텐츠 구매 API 호출
+  // Effect 5: 콘텐츠 구매 API 호출
   // ──────────────────────────────────────────────
 
   /**
@@ -296,8 +262,9 @@ const AdLoadingScreen = () => {
    *   1. hasPurchasedRef를 true로 설정 (중복 호출 방지)
    *   2. getUserInfo()로 현재 사용자 정보 조회
    *   3. purchaseContentWithAd() API 호출 (서버에 광고 시청 기록 + 콘텐츠 구매)
-   *   4. 성공 시 ArticleDetailScreen으로 이동 (replace로 뒤로가기 방지)
-   *   5. 실패 시 에러 알림 후 뒤로가기
+   *   4. 응답의 최종 잔액으로 로컬 포인트 동기화 + 광고 시청 완료 이벤트 전송
+   *   5. 성공 시 ArticleDetailScreen으로 이동 (replace로 뒤로가기 방지)
+   *   6. 실패 시 에러 알림 후 뒤로가기
    *
    * 에러 처리:
    *   - 사용자 정보 없음: 알림 후 뒤로가기
@@ -330,6 +297,33 @@ const AdLoadingScreen = () => {
 
           console.log('[AdLoadingScreen] 광고 구매 응답:', purchaseResponse);
 
+          // TODO(API): 서버 응답 확인 필요 — 해제 결과가 data 래퍼 안에 오는지 확인할 것
+          //            (래퍼 없이 오면 purchaseResponse 자체가 해제 결과).
+          const purchaseResult = purchaseResponse?.data;
+          const earnedPoint = purchaseResult?.reward?.earnedPoint;
+
+          // 광고 보상 지급(+)과 해제 차감(-)은 서버가 처리하므로,
+          // 로컬에서 더하고 빼지 않고 서버가 준 최종 잔액으로 덮어쓴다.
+          // (예전에는 로컬에서 고정값 60P만 더하고 차감은 하지 않아 서버 잔액과 어긋났음)
+          // TODO(API): 서버 응답 확인 필요 — 최상위 totalPoint와 reward.totalPoint 중
+          //            어느 쪽이 최종 잔액인지 확인할 것 (현재는 보상까지 반영된 reward 쪽을 우선 사용).
+          const finalTotalPoint =
+            purchaseResult?.reward?.totalPoint ?? purchaseResult?.totalPoint;
+          if (typeof finalTotalPoint === 'number') {
+            setPoints(finalTotalPoint);
+          }
+
+          // Mixpanel/Analytics: 광고 시청 완료
+          // 지급 포인트를 서버 응답값으로 싣기 위해 해제 API 응답 이후에 전송한다.
+          const adRewardProperties = {
+            article_id: articleId,
+            reward_type: 'point',
+            reward_source: 'ad_reward',
+            point_amount: earnedPoint ?? null,
+          };
+          logEvent('ad_watch_complete', adRewardProperties);
+          trackEvent('ad_watch_complete', adRewardProperties);
+
           // 구매 성공 후 글 상세 화면으로 이동
           // openType: ad -> 광고 시청 후 열린 글
           // replace 사용 -> 뒤로가기 시 광고 화면으로 다시 돌아가지 않도록 처리
@@ -338,6 +332,9 @@ const AdLoadingScreen = () => {
             returnTo,
             openType: 'ad',
             entrySource,
+            // 토스트 문구에 실제 획득/차감 포인트를 표시하기 위해 서버값 전달
+            usedPoint: purchaseResult?.usedPoint,
+            earnedPoint,
           });
         } catch (purchaseError: any) {
           console.error('[AdLoadingScreen] 광고 구매 에러:', purchaseError);
@@ -360,10 +357,11 @@ const AdLoadingScreen = () => {
     navigation,
     returnTo,
     entrySource,
+    setPoints,
   ]);
 
   // ──────────────────────────────────────────────
-  // Effect 7: 광고 중간 이탈 처리
+  // Effect 6: 광고 중간 이탈 처리
   // ──────────────────────────────────────────────
 
   /**
