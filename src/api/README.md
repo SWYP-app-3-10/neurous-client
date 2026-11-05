@@ -123,6 +123,19 @@ API 모듈은 HTTP 요청과 응답 반환만 담당합니다. 하루 1회 제�
 
 ---
 
+### 보상 응답 공통 타입 (`missionApi.ts`)
+
+보상이 지급되는 응답(글 상세, 퀴즈 제출, 콘텐츠 해제, 탐색 출석)은 공통 타입 `EarnedReward`를 사용합니다. 이번에 지급된 보상이 없으면(이미 받은 보상 등) 서버는 `null`을 내려줍니다.
+
+| 타입 | 필드 | 사용 위치 |
+| --- | --- | --- |
+| `EarnedReward` | `earnedPoint?`, `earnedExp?`, `totalPoint?` | `ContentDetail.reward`, `SubmitQuizData.reward`, `PurchaseResult.reward`, `ExploreResponse.attendanceReward` |
+| `PurchaseResult` | `purchaseStatus`(`PURCHASED`/`ALREADY_OWNED`), `usedPoint`, `totalPoint`, `reward` | `purchaseContentWithPoint`, `purchaseContentWithAd` 응답 |
+
+응답 필드 중 실제 서버 응답으로 확인하지 못한 부분은 코드에 `TODO(API)` 주석으로 표시했습니다. 전체 흐름은 `docs/POINT_FLOW.md` 참고.
+
+---
+
 ## 🔗 의존 관계
 
 ```
