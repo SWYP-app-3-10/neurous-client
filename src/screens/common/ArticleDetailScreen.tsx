@@ -130,6 +130,13 @@ const ArticleDetailScreen = () => {
    */
   const openType = route.params.openType;
 
+  /**
+   * 글 해제 시 서버가 내려준 포인트 정보 (열기 안내 토스트 문구용)
+   * usedPoint   : 해제에 사용된 포인트
+   * earnedPoint : 광고 시청으로 획득한 포인트 (광고 해제인 경우만)
+   */
+  const { usedPoint, earnedPoint } = route.params;
+
   /** 진입 경로 (Mixpanel article_start의 entry_source) */
   const entrySource = route.params.entrySource;
 
@@ -360,17 +367,27 @@ const ArticleDetailScreen = () => {
    * point :
    *   - 포인트만 사용하여 글 열람
    *   - 포인트 차감 안내 표시
+   *
+   * 포인트 수치는 해제 API 응답값(usedPoint/earnedPoint)을 사용하고,
+   * 값이 없으면(구버전 응답 등) 기존 기본 문구 수치로 대체한다.
    */
   useEffect(() => {
     let message = '';
 
     switch (openType) {
-      case 'ad':
-        message = '60P 획득! 🥳 · 30P를 사용해 글을 열었어요';
+      case 'ad': {
+        const earned = earnedPoint ?? 60;
+        const used = usedPoint ?? 30;
+        // 이미 해제된 글이라 차감이 없었으면(usedPoint 0) 사용 안내는 생략
+        message =
+          used > 0
+            ? `${earned}P 획득! 🥳 · ${used}P를 사용해 글을 열었어요`
+            : `${earned}P 획득! 🥳`;
         break;
+      }
 
       case 'point':
-        message = '30P를 사용해 글을 열었어요';
+        message = `${usedPoint ?? 30}P를 사용해 글을 열었어요`;
         break;
 
       case 'free':
@@ -386,7 +403,7 @@ const ArticleDetailScreen = () => {
       message,
       duration: 2200,
     });
-  }, [openType, showToastModal]);
+  }, [openType, usedPoint, earnedPoint, showToastModal]);
 
   // ──────────────────────────────────────────────
   // 퀴즈 풀기 버튼 처리
