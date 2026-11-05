@@ -13,8 +13,9 @@
  * 처리 흐름 (handleAttendanceReward):
  *   1. 이미 처리한 보상이면 무시 (중복 표시 방지)
  *   2. 서버 최종 잔액으로 로컬 포인트 동기화, 획득 경험치만큼 로컬 경험치 반영
- *   3. 레벨업 여부 임시 추정 (서버가 레벨업 정보를 주기 전까지의 임시 조치)
- *   4. 레벨업이면 레벨업 모달, 아니면 일반 출석 보상 모달 표시
+ *   3. 위클리 출석 완료 여부 판정 (분석 이벤트용, 나의 레벨 화면의 주간 출석표 기준)
+ *   4. 레벨업 여부 임시 추정 (서버가 레벨업 정보를 주기 전까지의 임시 조치)
+ *   5. 레벨업이면 레벨업 모달, 아니면 일반 출석 보상 모달 표시
  *
  * 중복 표시 방지:
  *   - React Query는 같은 응답 객체를 캐시에서 계속 재사용하므로, 이미 처리한 reward 객체를
@@ -25,7 +26,7 @@
 import React, { useCallback } from 'react';
 import { Text, StyleSheet } from 'react-native';
 import type { EarnedReward } from '../api/missionApi';
-import { fetchCharacterData } from '../api/characterApi';
+import { fetchCharacterData, fetchCharacterMe } from '../api/characterApi';
 import { useShowRewardModal, useHideModal } from '../store/modalStore';
 import { usePointStore } from '../store/pointStore';
 import { useExperienceStore } from '../store/experienceStore';
@@ -34,6 +35,8 @@ import { prefetchPointHistoryAfterReward } from './usePointHistory';
 import {
   DAILY_ATTENDANCE_EXPERIENCE,
   DAILY_ATTENDANCE_POINT,
+  WEEKLY_ATTENDANCE_EXPERIENCE,
+  WEEKLY_ATTENDANCE_POINT,
 } from '../config/rewards';
 import Spacer from '../components/Spacer';
 import { Modal_IMG } from '../icons';
@@ -54,6 +57,40 @@ import {
 
 /** 이미 안내한 출석 보상 객체 기록 (같은 보상으로 모달이 두 번 뜨지 않도록) */
 const handledAttendanceRewards = new WeakSet<EarnedReward>();
+
+// ──────────────────────────────────────────────
+// 헬퍼
+// ──────────────────────────────────────────────
+
+/**
+ * 이번 출석으로 위클리 출석이 완료됐는지 판정한다. (분석 이벤트 구분용)
+ *
+ * 판정 기준 (나의 레벨 화면의 주간 출석표와 동일한 서버 출석 기록 사용):
+ *   - 오늘이 일요일이고
+ *   - 서버 출석 기록(GET /api/characters/me의 attendance)상 월~토가 전부 출석
+ *
+ * 보상 지급·잔액에는 영향을 주지 않는다 (지급은 서버가 이미 처리함).
+ * 출석 기록 조회에 실패하면 위클리가 아닌 것(false)으로 처리한다.
+ *
+ * @param now 판정 기준 시각 (로컬 기기 시간)
+ * @returns   위클리 출석 완료 여부
+ */
+const checkWeeklyAttendanceComplete = async (now: Date): Promise<boolean> => {
+  const isSundayToday = now.getDay() === 0; // 0 = 일요일
+  if (!isSundayToday) {
+    return false;
+  }
+
+  try {
+    const { data } = await fetchCharacterMe();
+    const { monday, tuesday, wednesday, thursday, friday, saturday } =
+      data.attendance;
+    return monday && tuesday && wednesday && thursday && friday && saturday;
+  } catch (error) {
+    console.error('위클리 출석 기록 조회 실패:', error);
+    return false;
+  }
+};
 
 // ──────────────────────────────────────────────
 // 훅
@@ -104,7 +141,12 @@ export const useAttendanceReward = () => {
       prefetchCharacterAfterReward();
       prefetchPointHistoryAfterReward();
 
-      // 3. 레벨업 여부 임시 추정
+      // 3. 위클리 출석 완료 여부 판정 (분석 이벤트를 데일리/위클리로 나눠 남기기 위함)
+      const isWeeklyAttendanceComplete = await checkWeeklyAttendanceComplete(
+        new Date(),
+      );
+
+      // 4. 레벨업 여부 임시 추정
       //    서버는 이미 경험치를 지급했으므로, 서버의 현재 경험치에서 이번 보상을 뺀
       //    "지급 전 경험치" 기준 레벨과 현재 레벨을 비교한다.
       // TODO(API): 서버 응답 확인 필요 — 출석 보상 응답에 레벨업 정보가 함께 오면
@@ -155,18 +197,36 @@ export const useAttendanceReward = () => {
       logEvent('reward_popup_view', rewardProperties);
       trackEvent('reward_popup_view', rewardProperties);
 
+      // 위클리 출석도 같은 시점에 완료됐으면 별도 이벤트로 함께 기록
+      // (팝업은 하나로 보여주지만, 분석 이벤트는 reward_source별로 남긴다)
+      if (isWeeklyAttendanceComplete) {
+        // TODO(API): 서버 응답 확인 필요 — attendanceReward가 데일리/위클리를 나눠서 주면
+        //            아래 기준값 대신 서버 위클리 지급값을 사용할 것.
+        const weeklyRewardProperties = {
+          reward_type: 'xp_point',
+          reward_source: 'weekly_attendance',
+          xp_amount: WEEKLY_ATTENDANCE_EXPERIENCE,
+          point_amount: WEEKLY_ATTENDANCE_POINT,
+          is_level_up: isLevelUp,
+          modal_variant: isLevelUp ? 'split' : 'compact',
+        };
+        logEvent('reward_popup_view', weeklyRewardProperties);
+        trackEvent('reward_popup_view', weeklyRewardProperties);
+      }
+
       /** 모달 "확인" 버튼 공통 분석 이벤트 */
       const trackConfirm = () => {
         const actionProperties = {
           reward_source: 'daily_attendance',
           action: 'confirm',
           is_level_up: isLevelUp,
+          includes_weekly_reward: isWeeklyAttendanceComplete,
         };
         logEvent('reward_popup_action', actionProperties);
         trackEvent('reward_popup_action', actionProperties);
       };
 
-      // 4-A. 레벨업 모달 (퀴즈 레벨업 RewardModal과 동일한 UI, 버튼은 "확인" 1개)
+      // 5-A. 레벨업 모달 (퀴즈 레벨업 RewardModal과 동일한 UI, 버튼은 "확인" 1개)
       if (isLevelUp && newLevelData) {
         const levelProperties = {
           level_before: levelBefore,
@@ -213,7 +273,7 @@ export const useAttendanceReward = () => {
         return;
       }
 
-      // 4-B. 일반 출석 보상 모달 (포인트·경험치 시안, 단일 흰 카드)
+      // 5-B. 일반 출석 보상 모달 (포인트·경험치 시안, 단일 흰 카드)
       showRewardModal({
         layout: 'compact',
         image: <Modal_IMG />,
