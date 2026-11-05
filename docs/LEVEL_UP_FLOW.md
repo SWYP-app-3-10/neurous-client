@@ -171,11 +171,11 @@ sequenceDiagram
 
 **요청/응답 상세**:
 
-- 출석 판정은 서버가 합니다. 예전에 홈(`MissionScreen` Effect 4)에서 AsyncStorage(`@daily_mission_entry`)로 하루 1회를 판단하고 로컬 지급하던 로직, 일요일에 `fetchCharacterMe`로 월~토 출석을 확인해 위클리를 합산하던 로직은 모두 제거됐습니다.
+- 출석 판정과 지급은 서버가 합니다. 예전에 홈(`MissionScreen` Effect 4)에서 AsyncStorage(`@daily_mission_entry`)로 하루 1회를 판단하고 로컬 지급하던 로직은 제거됐습니다. 일요일 주간 출석표 확인은 분석 이벤트 구분 용도로만 `useAttendanceReward`에 남아 있습니다.
 - `attendanceReward`: 공통 보상 타입 `EarnedReward`(`{ earnedPoint?, earnedExp?, totalPoint? }`). 필드가 비어 있으면 데일리 기준값(10P/5XP)으로 대체합니다. 위클리 보상이 합산돼서 오는지는 미확인입니다.
 - 레벨업 추정에 `GET /api/characters/standards/level?userId={userId}` 호출(`fetchCharacterData`). 알고리즘은 [아래](#클라이언트-레벨업-추정-알고리즘-상세) 참고.
 - 중복 표시 방지: React Query가 같은 응답 객체를 캐시에서 계속 재사용하므로, 처리한 보상 객체를 `WeakSet`에 기록합니다. 탭 재진입·리렌더링에도 모달은 한 번만 뜹니다.
-- 분석 이벤트(`reward_popup_view`, `reward_popup_action`, `level_up_popup_view`)는 `reward_source: daily_attendance`로 전송합니다. 위클리 합산 여부를 알 수 없어 `includes_weekly_reward` 필드는 제거했습니다.
+- 분석 이벤트(`reward_popup_view`, `reward_popup_action`, `level_up_popup_view`)는 `reward_source: daily_attendance`로 전송합니다. 일요일이면 `fetchCharacterMe`로 주간 출석표(나의 레벨 화면과 같은 서버 `attendance`)를 조회해 월~토가 전부 출석이면 `weekly_attendance` 이벤트를 별도로 전송하고, `reward_popup_action`에 `includes_weekly_reward`를 포함합니다. 이 판정은 분석 이벤트에만 쓰고 지급·잔액에는 영향을 주지 않습니다.
 
 <br />
 
@@ -338,7 +338,7 @@ sequenceDiagram
 - 함수: `fetchCharacterMe` (`useCharacterMe` 훅으로 감쌈), `src/api/characterApi.ts`
 - 응답: `{ status, message?, data: { userGrowthInfo: { levelName, levelEnum, characterVideoUrl, progressPercent, currentExp, currentPoint, showLevelUpModal }, attendance: { monday..sunday }, missions: [...] } }`
 - `userGrowthInfo.levelEnum`("LEVEL_N" 형식)이 **현재 레벨의 진실 공급원.**
-- `attendance`는 서버 출석 기록으로, 캐릭터 화면의 주간 출석 표시에 사용됩니다(위클리 보상 판정에는 더 이상 사용하지 않음).
+- `attendance`는 서버 출석 기록으로, 캐릭터(나의 레벨) 화면의 주간 출석 표시와 위클리 출석 분석 이벤트 판정(`useAttendanceReward`)에 사용됩니다.
 - `showLevelUpModal`은 타입에만 존재, 코드에서 미사용.
 
 ### `GET /api/characters/standards/level?userId={userId}`
