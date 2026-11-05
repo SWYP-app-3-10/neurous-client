@@ -1,5 +1,16 @@
 // PointCriteriaScreen.tsx
-import React, { memo, useEffect } from 'react';
+/**
+ * 경험치/포인트 기준 확인 화면
+ *
+ * 상단 "포인트 & 경험치란?" 설명과, 행동별 경험치/포인트 획득 기준 목록을 보여준다.
+ *
+ * 데이터 출처:
+ *   - 수치(XP/P)와 설명 문구는 서버 보상 기준표(GET /api/characters/standards/reward)를 사용한다.
+ *   - 줄 라벨은 이 화면 전용의 짧은 문구("데일리 출석 시" 등)를 클라이언트에서 type별로 매핑한다.
+ *     (서버 item 문구 "오늘 출석을 완료했어요" 등은 받은 내역 화면용이라 여기서는 쓰지 않음)
+ *   - 서버 값을 받지 못하면(로딩/에러/누락) config/rewards.ts 기본값과 기존 설명 문구로 대체한다.
+ */
+import React, { memo, useEffect, useMemo } from 'react';
 import { ScrollView, View, Text, StyleSheet, Image } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -16,22 +27,154 @@ import {
 import XpIcon from '../../../../assets/png/coin_xp.png';
 import PtIcon from '../../../../assets/png/coin_p.png';
 import { logScreenView } from '../../../../services/analyticsService';
+import { useCharacterReward } from '../../../../hooks/useCharacter';
+import type {
+  RewardDescription,
+  RewardStandard,
+  RewardStandardType,
+} from '../../../../api/characterApi';
+import { DEFAULT_REWARDS_CONFIG } from '../../../../config/rewards';
+
+// ──────────────────────────────────────────────
+// 기준 목록 구성
+// ──────────────────────────────────────────────
 
 /**
- * 경험치/포인트 획득 기준 목록
- * - label: 조건 설명
- * - xp: 지급 경험치(표시용 문자열)
- * - p: 지급 포인트(표시용 문자열)
+ * 기준 목록 한 줄 데이터
+ * - label: 조건 설명 (이 화면 전용 짧은 문구)
+ * - xp: 지급 경험치 (표시용 문자열, 없으면 빈 문자열)
+ * - p: 지급 포인트 (표시용 문자열, 없으면 빈 문자열)
  */
-const rows = [
-  { label: '미션 달성 시', xp: '40 XP', p: '40 P' },
-  { label: '글 읽기 시', xp: '5 XP', p: '' },
-  { label: '퀴즈 정답 시', xp: '20 XP', p: '30 P' },
-  { label: '퀴즈 오답 시', xp: '10 XP', p: '10 P' },
-  { label: '데일리 출석 시', xp: '5 XP', p: '10 P' },
-  { label: '위클리 출석 시', xp: '30 XP', p: '30 P' },
-  { label: '광고 시청 시', xp: '', p: '60 P' },
+type CriteriaRow = { label: string; xp: string; p: string };
+
+/**
+ * 미션 달성 줄 (서버 기준표에 없는 항목이라 임시로 하드코딩)
+ *
+ * TODO(API): 서버 응답 확인 필요 — 미션 달성 보상이 서버 기준표에 포함되는지 서버에 문의 중.
+ *            포함되면 이 줄을 지우고 CRITERIA_ROW_LABELS에 type을 추가할 것.
+ *            보상 자체가 없어졌으면 이 줄을 삭제할 것. 수치(40 XP / 40 P)도 임시값.
+ */
+const MISSION_ROW: CriteriaRow = {
+  label: '미션 달성 시',
+  xp: '40 XP',
+  p: '40 P',
+};
+
+/**
+ * 서버 type → 이 화면 전용 짧은 라벨 매핑 (배열 순서 = 화면 표시 순서)
+ */
+const CRITERIA_ROW_LABELS: { type: RewardStandardType; label: string }[] = [
+  { type: 'READ_CONTENT', label: '글 읽기 시' },
+  { type: 'QUIZ_CORRECT', label: '퀴즈 정답 시' },
+  { type: 'QUIZ_WRONG', label: '퀴즈 오답 시' },
+  { type: 'ATTENDANCE_TODAY', label: '데일리 출석 시' },
+  { type: 'ATTENDANCE_WEEK', label: '위클리 출석 시' },
+  { type: 'WATCH_AD', label: '광고 시청 시' },
 ];
+
+/**
+ * 서버 기준표를 받지 못했을 때 사용할 기본 기준 (config/rewards.ts 기본값 기반)
+ */
+const DEFAULT_REWARD_STANDARDS: RewardStandard[] = [
+  {
+    type: 'ATTENDANCE_TODAY',
+    item: '',
+    point: DEFAULT_REWARDS_CONFIG.dailyAttendancePoint,
+    exp: DEFAULT_REWARDS_CONFIG.dailyAttendanceExperience,
+  },
+  {
+    type: 'ATTENDANCE_WEEK',
+    item: '',
+    point: DEFAULT_REWARDS_CONFIG.weeklyAttendancePoint,
+    exp: DEFAULT_REWARDS_CONFIG.weeklyAttendanceExperience,
+  },
+  {
+    type: 'READ_CONTENT',
+    item: '',
+    point: 0,
+    exp: DEFAULT_REWARDS_CONFIG.articleReadExperience,
+  },
+  {
+    type: 'QUIZ_CORRECT',
+    item: '',
+    point: DEFAULT_REWARDS_CONFIG.quizCorrectPoint,
+    exp: DEFAULT_REWARDS_CONFIG.quizCorrectExperience,
+  },
+  {
+    type: 'QUIZ_WRONG',
+    item: '',
+    point: DEFAULT_REWARDS_CONFIG.quizIncorrectPoint,
+    exp: DEFAULT_REWARDS_CONFIG.quizIncorrectExperience,
+  },
+  {
+    type: 'WATCH_AD',
+    item: '',
+    point: DEFAULT_REWARDS_CONFIG.adRewardPoints,
+    exp: 0,
+  },
+];
+
+/** 상단 설명 기본 문구 (서버 descriptions를 받지 못했을 때 사용) */
+const DEFAULT_XP_DESCRIPTION = '경험치를 모아 캐릭터 레벨을 올릴 수 있어요';
+const DEFAULT_POINT_DESCRIPTION =
+  '포인트를 사용해 더 많은 글을 읽을 수 있어요\n' +
+  `글 한 편당 ${DEFAULT_REWARDS_CONFIG.articleReadPointCost}포인트가 필요해요`;
+
+/** 0보다 큰 값만 "N XP" / "N P" 배지 문자열로 변환 (0이면 배지 숨김) */
+const formatXp = (exp: number) => (exp > 0 ? `${exp} XP` : '');
+const formatPoint = (point: number) => (point > 0 ? `${point} P` : '');
+
+/**
+ * 서버 기준표를 화면 표시용 줄 목록으로 변환한다.
+ *
+ * - 순서: 미션 달성 → CRITERIA_ROW_LABELS 순서
+ * - 서버 배열에 특정 type이 빠져 있으면 기본값으로 채워 줄이 사라지지 않게 한다.
+ * - 매핑에 없는 새 type이 오면 서버 item 문구를 라벨로 써서 맨 뒤에 붙인다.
+ */
+const buildCriteriaRows = (standards: RewardStandard[]): CriteriaRow[] => {
+  const serverByType = new Map(standards.map(s => [s.type, s]));
+  const defaultByType = new Map(
+    DEFAULT_REWARD_STANDARDS.map(s => [s.type, s]),
+  );
+
+  const rows: CriteriaRow[] = [MISSION_ROW];
+
+  CRITERIA_ROW_LABELS.forEach(({ type, label }) => {
+    const standard = serverByType.get(type) ?? defaultByType.get(type);
+    if (standard) {
+      rows.push({
+        label,
+        xp: formatXp(standard.exp),
+        p: formatPoint(standard.point),
+      });
+    }
+  });
+
+  standards
+    .filter(s => !CRITERIA_ROW_LABELS.some(row => row.type === s.type))
+    .forEach(s => {
+      rows.push({
+        label: s.item,
+        xp: formatXp(s.exp),
+        p: formatPoint(s.point),
+      });
+    });
+
+  return rows;
+};
+
+/**
+ * 서버 descriptions에서 보상 종류("경험치"/"포인트")에 해당하는 설명 문구를 찾는다.
+ *
+ * TODO(API): 서버 응답 확인 필요 — rewardType 실제 값이 "경험치"/"포인트"인지 확인할 것.
+ */
+const findDescription = (
+  descriptions: RewardDescription[] | undefined,
+  rewardType: string,
+  fallback: string,
+) =>
+  descriptions?.find(d => d.rewardType === rewardType)?.description ||
+  fallback;
 
 type RowItemProps = {
   label: string;
@@ -111,6 +254,32 @@ const PointCriteriaScreen = () => {
   useEffect(() => {
     logScreenView('ConfirmStandard_Xp_P', undefined, true);
   }, []);
+
+  // 서버 보상 기준표 조회 (로딩/실패 시에는 기본값으로 화면을 그림)
+  const { data: rewardData } = useCharacterReward();
+
+  /** 기준 목록 (서버 값이 비어 있으면 기본 기준 사용) */
+  const rows = useMemo(
+    () =>
+      buildCriteriaRows(
+        rewardData?.rewards?.length
+          ? rewardData.rewards
+          : DEFAULT_REWARD_STANDARDS,
+      ),
+    [rewardData?.rewards],
+  );
+
+  /** 상단 설명 문구 (서버 descriptions 우선, 없으면 기본 문구) */
+  const xpDescription = findDescription(
+    rewardData?.descriptions,
+    '경험치',
+    DEFAULT_XP_DESCRIPTION,
+  );
+  const pointDescription = findDescription(
+    rewardData?.descriptions,
+    '포인트',
+    DEFAULT_POINT_DESCRIPTION,
+  );
   return (
     <ScrollView
       style={styles.scroll} // 스크롤 컨테이너
@@ -129,7 +298,7 @@ const PointCriteriaScreen = () => {
         <InfoItem
           title="경험치"
           titleStyle={styles.infoTitleXp}
-          description="경험치를 모아 캐릭터 레벨을 올릴 수 있어요"
+          description={xpDescription}
           iconType="XP"
         />
 
@@ -139,9 +308,7 @@ const PointCriteriaScreen = () => {
         <InfoItem
           title="포인트"
           titleStyle={styles.infoTitlePt}
-          description={
-            '포인트를 사용해 더 많은 글을 읽을 수 있어요\n글 한 편당 30포인트가 필요해요'
-          }
+          description={pointDescription}
           iconType="PT"
         />
       </View>
