@@ -108,6 +108,7 @@ export interface EarnedReward {
  * @property hits            조회수
  * @property imageUrl        대표 이미지 URL
  * @property reward          글 읽기 보상 (처음 읽을 때만 값이 있고, 다시 읽으면 null)
+ * @property nextContentId   완독 후 이어서 읽을 추천 글 ID (더 읽을 추천 글이 없으면 null)
  */
 export interface ContentDetail {
   contentId: number;
@@ -121,6 +122,9 @@ export interface ContentDetail {
   // TODO(API): 서버 응답 확인 필요 — reward가 data 안(ContentDetail)에 오는지,
   //            data와 같은 레벨(ContentDetailResponse)에 오는지 확인할 것.
   reward?: EarnedReward | null;
+  // TODO(API): 서버 필드 미확정 — 백엔드가 다음 글 id 필드를 추가하면 실제 필드명으로 교체할 것.
+  //            undefined(필드 없음) = 서버 미대응, null = 더 읽을 추천 글 없음, number = 다음 글 ID
+  nextContentId?: number | null;
 }
 
 /**
