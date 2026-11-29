@@ -227,6 +227,8 @@ sequenceDiagram
 
 **버튼 구성이 출석/퀴즈와 다른 이유**: 팀이 공유한 다이어그램에서, 퀴즈·출석의 레벨업 모달은 버튼 1개로 줄어들지만 **글 읽기 모달만 예외적으로 버튼 2개("다음 글 보기"+"퀴즈 풀고 더 얻기")를 유지**하도록 명시되어 있습니다(2026-08-30 확인). "다음 글 보기"는 백엔드가 다음 글 id를 내려주기 전까지 임시 링크로 연결돼 있습니다.
 
+**더 읽을 추천 글이 없을 때**: 글 상세 응답의 `nextContentId`(필드명 미확정, 코드에 `TODO(API)`)가 `null`이면 "다음 글 보기"를 빼고, 버튼 영역 위에 "추천 글을 다 읽었어요!" 안내 문구를 넣은 뒤 "퀴즈 풀고 더 얻기"를 주 버튼으로 보여줍니다("지금은 괜찮아요"는 유지). 필드가 아직 없으면(`undefined`) 기존 구성 그대로이고, 레벨업 UI일 때도 같은 규칙을 적용합니다. 안내 문구는 `RewardModal`의 `actionsTopContent` prop으로 전달합니다.
+
 분석 이벤트는 Firebase와 Mixpanel에 같은 이름으로 전송합니다. `다 읽었어요`에서 `article_read_complete`, 팝업 노출에서 `reward_popup_view`(`xp_amount`는 서버 지급값, 다시 읽는 글은 0), 팝업 선택에서 `reward_popup_action`, 레벨업 UI가 표시되면 `level_up_popup_view`가 발생합니다. 클라이언트 추정 경로는 `level_result_source: client_estimate`, 퀴즈 서버 판정은 `server`로 구분합니다.
 
 <br />
@@ -364,7 +366,9 @@ sequenceDiagram
 - 레벨업 모달을 만드는 JSX/스타일이 `QuizScreen`/`ArticleDetailScreen`/`useAttendanceReward`/`SettingScreen`에 거의 동일하게 중복돼 있습니다. 공용 모달 props 빌더로 뽑아내는 리팩터가 필요합니다.
 - 응답 필드 중 실제 서버 응답으로 확인하지 못한 항목은 코드에 `TODO(API)`로 표시했습니다(목록은 [`POINT_FLOW.md`](./POINT_FLOW.md)의 "미확인 사항" 참고).
 - `UserGrowthInfo.showLevelUpModal` 필드가 실제로 채워지는지, 정확한 의미는 백엔드 확인이 필요합니다.
-- 설정 화면(`SettingScreen`)의 "레벨업 모달 다시 보기"로 실제 보상 지급 없이 레벨업 UI만 미리 확인할 수 있습니다(도움말 섹션).
+- 설정 화면(`SettingScreen`)의 DEV 섹션에서 실제 보상 지급 없이 모달 UI만 미리 확인할 수 있습니다.
+  - "레벨업 모달 다시 보기"(현재 레벨 + 1), Lv.2~5 배지, "다음글x" 배지(다음 추천 글이 없을 때의 레벨업 모달)
+  - "경험치 모달 다시 보기"와 "다음글o"/"다음글x" 배지(글 상세 "다 읽었어요" 경험치 모달의 다음 글 유무별 구성)
 
 <br />
 
