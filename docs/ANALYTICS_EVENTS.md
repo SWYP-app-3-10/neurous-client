@@ -53,7 +53,8 @@
 | `notification_center_view/click/read/setting_changed`  | 알림 목록·클릭·읽음·설정 변경            | 알림 수, 읽음 상태, 설정값                                                          | 알림/설정 화면                                           |
 | `reward_history_view/detail_view`                      | 보상 내역 목록·상세                      | `item_count`, `has_xp`, `has_point`                                                 | `PointHistoryScreen.tsx`                                 |
 | `onboarding_replay_start/complete`                     | 설정의 온보딩 다시 보기                  | `entry_source`                                                                      | 설정/난이도 화면                                         |
-| `level_up_preview_view`                                | 레벨업 미리보기                          | `preview_level`                                                                     | `SettingScreen.tsx`                                      |
+| `level_up_preview_view`                                | 레벨업 미리보기                          | `preview_level`, `has_next_article`                                                 | `SettingScreen.tsx`                                      |
+| `experience_modal_preview_view`                        | 경험치(완독 보상) 모달 미리보기          | `has_next_article`                                                                  | `SettingScreen.tsx`                                      |
 | `inquiry_submit_click`                                 | 문의 전달 버튼 클릭                      | `has_valid_email`                                                                   | `InquiryScreen.tsx`                                      |
 
 > 난이도 추천 수락 이벤트는 `updateUserLevel` 성공 후에만 기록한다. API 실패 시 제안 모달을 유지하고 `accepted`/`difficulty_changed` 및 성공 토스트를 발생시키지 않는다. 거절 이벤트는 피드백 이력 초기화 후 기록한다. 전체 플로우는 `docs/DIFFICULTY_FLOW.md` 참고.
