@@ -216,6 +216,7 @@ const RootNavigatorContent: React.FC<{
           topContent={modalState.topContent}
           bottomTopContent={modalState.bottomTopContent}
           rewards={modalState.rewards}
+          actionsTopContent={modalState.actionsTopContent}
           primaryAction={modalState.primaryAction}
           secondaryAction={modalState.secondaryAction}
           dismissAction={modalState.dismissAction}
