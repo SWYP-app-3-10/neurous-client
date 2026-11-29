@@ -415,7 +415,6 @@ const ArticleDetailScreen = () => {
 
     showToastModal({
       ...NOTICE_TOAST_PRESET,
-      // TODO(QA): Figma 글 상세(Reading) 열람권 사용 토스트 기준 문구 확인 필요 (위 message 값)
       message,
       duration: 2200,
     });
@@ -453,6 +452,8 @@ const ArticleDetailScreen = () => {
    *      "다음 글 보기 / 퀴즈 풀고 더 얻기 / 지금은 괜찮아요" 액션 모달 표시
    *      (레벨업이면 상단 이미지/문구만 레벨업 UI로 전환 — 버튼 구성은 동일하게 유지)
    *      보상이 없으면 보상 문구/칩 없이 같은 버튼 구성의 모달을 띄운다.
+   *   4. 더 읽을 추천 글이 없으면(nextContentId === null) "다음 글 보기"를 빼고
+   *      "추천 글을 다 읽었어요!" 안내와 함께 "퀴즈 풀고 더 얻기"를 주 버튼으로 보여준다.
    *
    * 주의:
    *   - 완독 체크(서버)와 퀴즈 자체의 보상 지급은 QuizScreen의 퀴즈 제출 버튼에서 처리한다.
@@ -546,6 +547,48 @@ const ArticleDetailScreen = () => {
       trackEvent('reward_popup_action', actionProperties);
     };
 
+    /**
+     * 더 읽을 추천 글이 없는지 여부 (서버 응답의 nextContentId 기준)
+     *   - null      : 더 읽을 추천 글 없음 → 안내 문구 + 퀴즈 버튼만 표시
+     *   - undefined : 서버가 아직 필드를 내려주지 않음 → 기존처럼 "다음 글 보기" 표시
+     *   - number    : 다음 글 있음 → "다음 글 보기" 표시
+     */
+    const hasNoNextArticle = contentDetail?.nextContentId === null;
+
+    /** "다음 글 보기" 액션 */
+    const nextArticleAction = {
+      title: '다음 글 보기',
+      onPress: () => {
+        trackRewardAction('next_article');
+        hideModal();
+        // TODO(API): 서버가 nextContentId를 내려주면 해당 글로 이동하도록 교체할 것.
+        //            무료 열람권/포인트/광고 해제 확인이 필요하므로 useArticleNavigation의
+        //            handleArticlePress를 쓰되, 같은 ArticleDetail 화면이 재사용되면서
+        //            readRewardRef 등 화면 내부 ref가 초기화되지 않는지 함께 확인 필요.
+        // 우선은 원문 버튼과 동일하게 네이버로 테스트 연결한다.
+        Linking.openURL('https://www.naver.com');
+      },
+    };
+
+    /** "퀴즈 풀고 더 얻기" 액션 — 현재 글의 퀴즈 화면으로 이동 */
+    const quizAction = {
+      title: '퀴즈 풀고 더 얻기',
+      onPress: () => {
+        trackRewardAction('start_quiz');
+        hideModal();
+        const quizStartProperties = {
+          article_id: articleId,
+          entry_source: 'article_detail',
+        };
+        logEvent('quiz_start', quizStartProperties);
+        trackEvent('quiz_start', quizStartProperties);
+        navigation.navigate(RouteNames.QUIZ, {
+          articleId,
+          returnTo: returnTo || 'mission',
+        });
+      },
+    };
+
     showRewardModal({
       layout: 'split',
       imagePlacement: isLevelUp ? 'levelUp' : 'reward',
@@ -585,7 +628,6 @@ const ArticleDetailScreen = () => {
             </Text>
           </>
         ) : (
-          // TODO(QA): Figma 보상 없는(다시 읽는 글) 완독 모달 시안 확인 필요 — 문구/스타일 임시값
           <Text style={styles.rewardModalDescriptionText}>
             글을 다 읽었어요!
           </Text>
@@ -611,33 +653,12 @@ const ArticleDetailScreen = () => {
       // 버튼 구성은 레벨업 여부와 무관하게 동일하게 유지한다
       // (다이어그램상 글 읽기 레벨업 모달은 "다음 글 보기 / 퀴즈 풀기" 둘 다 유지 —
       //  퀴즈/출석 레벨업 모달이 버튼 1개로 줄어드는 것과는 다른 패턴)
-      // "다음 글 보기" — 서버가 다음 글 id를 내려주면 그 글로 이동하도록 교체 예정.
-      // 우선은 원문 버튼과 동일하게 네이버로 테스트 연결한다.
-      primaryAction: {
-        title: '다음 글 보기',
-        onPress: () => {
-          trackRewardAction('next_article');
-          hideModal();
-          Linking.openURL('https://www.naver.com');
-        },
-      },
-      secondaryAction: {
-        title: '퀴즈 풀고 더 얻기',
-        onPress: () => {
-          trackRewardAction('start_quiz');
-          hideModal();
-          const quizStartProperties = {
-            article_id: articleId,
-            entry_source: 'article_detail',
-          };
-          logEvent('quiz_start', quizStartProperties);
-          trackEvent('quiz_start', quizStartProperties);
-          navigation.navigate(RouteNames.QUIZ, {
-            articleId,
-            returnTo: returnTo || 'mission',
-          });
-        },
-      },
+      // 단, 더 읽을 추천 글이 없으면 "다음 글 보기"를 빼고 퀴즈 버튼을 주 버튼으로 올린다.
+      actionsTopContent: hasNoNextArticle ? (
+        <Text style={styles.noNextArticleText}>추천 글을 다 읽었어요!</Text>
+      ) : undefined,
+      primaryAction: hasNoNextArticle ? quizAction : nextArticleAction,
+      secondaryAction: hasNoNextArticle ? undefined : quizAction,
       // "지금은 괜찮아요" — 모달을 닫고 원래 들어왔던 곳(홈/탐색)으로 돌아간다.
       dismissAction: {
         title: '지금은 괜찮아요',
@@ -802,6 +823,12 @@ const styles = StyleSheet.create({
   rewardModalDescriptionText: {
     ...Heading_20EB_Round,
     color: COLORS.black,
+    textAlign: 'center',
+  },
+  // 더 읽을 추천 글이 없을 때 버튼 위에 표시하는 안내 문구
+  noNextArticleText: {
+    ...Body_16M,
+    color: COLORS.gray700,
     textAlign: 'center',
   },
   // 글 읽기 레벨업(임시 조치) 전용 스타일 — QuizScreen/MissionScreen과 동일한 값
