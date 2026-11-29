@@ -129,6 +129,7 @@ interface RewardModalState {
   topContent: ReactNode; // 상단 연보라 블록 콘텐츠 (모달 종류별로 다름)
   bottomTopContent?: ReactNode; // 하단 블록에서 리워드 칩 위에 오는 선택적 콘텐츠 (레벨업의 "+25 XP" 등)
   rewards: RewardChip[]; // 실제 지급된 보상만
+  actionsTopContent?: ReactNode; // 버튼 영역 맨 위에 오는 선택적 안내 콘텐츠 ("추천 글을 다 읽었어요!" 등)
   primaryAction: RewardModalAction;
   secondaryAction?: RewardModalAction;
   dismissAction?: RewardModalAction;

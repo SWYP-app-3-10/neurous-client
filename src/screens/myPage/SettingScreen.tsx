@@ -7,16 +7,28 @@
  *   1. 회원정보 관리 (로그인 정보)
  *   2. 알림 설정 (OS 권한 연동)
  *   3. 약관 및 정책 확인
- *   4. 도움말 (문의하기, 온보딩 다시 보기, 레벨업 모달 다시 보기, 레벨 2~5 레벨업 모달 보기)
+ *   4. 도움말 (문의하기)
+ *   5. DEV — 개발·QA 확인용 미리보기 (온보딩 다시 보기, 레벨업 모달 다시 보기,
+ *      레벨 2~5 레벨업 모달 보기, 경험치 모달 다시 보기, 다음 글 유무별 완독 모달 보기)
+ *      ※ 미리보기는 실제 보상 지급·서버 저장 없이 UI만 띄운다.
  *
  * 알림 설정 동작:
  *   - 토글 ON: OS 권한이 허용된 경우 앱 내부 알림만 활성화
  *   - 토글 OFF → ON: OS 권한 요청 또는 설정 화면으로 이동
  *   - 포커스 시 권한 상태 자동 동기화
+ *
+ * 화면이 길어질 수 있어 메뉴 영역 전체를 ScrollView로 감싼다.
  */
 
 import React, { useState, useCallback, useRef } from 'react';
-import { View, Text, StyleSheet, Pressable, Alert } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  Alert,
+  ScrollView,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -32,8 +44,11 @@ import {
   Heading_16B,
   Caption_14R,
   Body_16SB,
+  Body_16M,
+  Heading_26EB_Round,
   Heading_24EB_Round,
   Heading_22EB_Round,
+  Heading_20EB_Round,
 } from '../../styles/typography';
 import { RouteNames } from '../../../routes';
 
@@ -45,6 +60,8 @@ import { useShowRewardModal, useHideModal } from '../../store/modalStore';
 import { fetchCharacterData } from '../../api/characterApi';
 // 레벨업 모달 미리보기용 — 실제 레벨별 캐릭터 이미지/타이틀 소스
 import { levelList } from '../character/criteria/level/levelData';
+// 경험치(완독 보상) 모달 미리보기용 폭죽 이미지 — 글 상세 "다 읽었어요" 모달과 동일
+import { Modal_IMG } from '../../icons';
 import { logEvent } from '../../services/analyticsService';
 import { trackEvent } from '../../services/mixpanelService';
 
@@ -158,15 +175,59 @@ const SettingScreen = () => {
   }, []);
 
   /**
+   * 미리보기 모달의 버튼 구성
+   *
+   * 글 상세 "다 읽었어요" 모달과 같은 규칙으로 버튼을 조립한다.
+   * 미리보기라 어떤 버튼을 눌러도 모달만 닫힌다.
+   *
+   * @param hasNextArticle    다음 추천 글 유무
+   * @param includeQuizButton 다음 글이 있을 때 "퀴즈 풀고 더 얻기" 보조 버튼 표시 여부
+   *                          (기존 레벨업 미리보기는 보조 버튼 없이 유지)
+   */
+  const getPreviewActions = (
+    hasNextArticle: boolean,
+    includeQuizButton: boolean,
+  ) => {
+    const closeAction = (title: string) => ({ title, onPress: hideModal });
+
+    if (!hasNextArticle) {
+      return {
+        actionsTopContent: (
+          <Text style={styles.noNextArticleText}>추천 글을 다 읽었어요!</Text>
+        ),
+        primaryAction: closeAction('퀴즈 풀고 더 얻기'),
+        dismissAction: closeAction('지금은 괜찮아요'),
+      };
+    }
+
+    return {
+      primaryAction: closeAction('다음 글 보기'),
+      secondaryAction: includeQuizButton
+        ? closeAction('퀴즈 풀고 더 얻기')
+        : undefined,
+      dismissAction: closeAction('지금은 괜찮아요'),
+    };
+  };
+
+  /**
    * 레벨업 모달 미리보기 공통 함수
    *
    * QuizScreen/MissionScreen에서 실제 레벨업 시 보여주는 것과 동일한
    * RewardModal 레벨업 UI를 지정한 레벨 기준으로 띄운다. 실제 보상 지급은
    * 전혀 발생하지 않으며, 화면에 뭐가 뜨는지 확인하려는 용도다.
    * 포인트/경험치 수치는 실제 지급값이 아니라 레이아웃 확인용 예시 값이다.
+   *
+   * @param previewLevelData 미리 볼 레벨의 표시 정보
+   * @param hasNextArticle   false면 "더 읽을 추천 글이 없을 때"의 버튼 구성으로 보여준다
    */
-  const showLevelUpPreview = (previewLevelData: (typeof levelList)[number]) => {
-    const properties = { preview_level: previewLevelData.id };
+  const showLevelUpPreview = (
+    previewLevelData: (typeof levelList)[number],
+    hasNextArticle: boolean = true,
+  ) => {
+    const properties = {
+      preview_level: previewLevelData.id,
+      has_next_article: hasNextArticle,
+    };
     logEvent('level_up_preview_view', properties);
     trackEvent('level_up_preview_view', properties);
     showRewardModal({
@@ -190,18 +251,43 @@ const SettingScreen = () => {
         { label: '미션', value: 5 },
         { label: '퀴즈', value: 20 },
       ],
-      primaryAction: {
-        title: '다음 글 보기',
-        onPress: () => {
-          hideModal();
-        },
-      },
-      dismissAction: {
-        title: '지금은 괜찮아요',
-        onPress: () => {
-          hideModal();
-        },
-      },
+      // 다음 글이 없으면 글 상세와 동일하게 안내 문구 + 퀴즈 버튼으로 바꿔 보여준다
+      ...getPreviewActions(hasNextArticle, false),
+    });
+  };
+
+  /**
+   * 경험치(완독 보상) 모달 미리보기
+   *
+   * 글 상세에서 "다 읽었어요"를 눌렀을 때 뜨는 경험치 획득 모달과 같은 UI를 띄운다.
+   * 실제 보상 지급은 없으며, 경험치 수치는 레이아웃 확인용 예시 값이다.
+   *
+   * @param hasNextArticle false면 "더 읽을 추천 글이 없을 때"의 버튼 구성으로 보여준다
+   */
+  const showExperiencePreview = (hasNextArticle: boolean) => {
+    const properties = { has_next_article: hasNextArticle };
+    logEvent('experience_modal_preview_view', properties);
+    trackEvent('experience_modal_preview_view', properties);
+
+    /** 미리보기용 예시 경험치 (글 읽기 기준값) */
+    const previewExp = 5;
+
+    showRewardModal({
+      layout: 'split',
+      imagePlacement: 'reward',
+      image: <Modal_IMG />,
+      closeOnBackdropPress: false,
+      topContent: (
+        <>
+          <Text style={styles.rewardModalXpText}>+ {previewExp} XP</Text>
+          <Spacer num={8} />
+          <Text style={styles.rewardModalDescriptionText}>
+            경험치를 획득했어요!
+          </Text>
+        </>
+      ),
+      rewards: [{ label: '글 읽기', value: previewExp, unit: 'XP' }],
+      ...getPreviewActions(hasNextArticle, true),
     });
   };
 
@@ -210,8 +296,10 @@ const SettingScreen = () => {
    *
    * 미리보기 레벨: 서버에서 현재 레벨을 조회해 "현재 레벨 + 1"을 보여준다
    * (조회 실패 시 levelList의 두 번째 항목으로 대체).
+   *
+   * @param hasNextArticle false면 "더 읽을 추천 글이 없을 때"의 버튼 구성으로 보여준다
    */
-  const handlePressLevelUpPreview = async () => {
+  const handlePressLevelUpPreview = async (hasNextArticle: boolean = true) => {
     let previewLevelId = levelList[1]?.id ?? levelList[0]?.id;
     try {
       const { currentLevel } = await fetchCharacterData();
@@ -227,7 +315,7 @@ const SettingScreen = () => {
       return;
     }
 
-    showLevelUpPreview(previewLevelData);
+    showLevelUpPreview(previewLevelData, hasNextArticle);
   };
 
   /**
@@ -340,7 +428,8 @@ const SettingScreen = () => {
   // ──────────────────────────────────────────────
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    // 하단(홈 인디케이터/내비게이션 바) 영역도 safe area로 확보 — 스크롤 끝 여백이 겹치지 않도록
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       {/* 토스트 (화면 상단에 오버레이) */}
       <Toast
         visible={toastVisible}
@@ -357,8 +446,11 @@ const SettingScreen = () => {
         </View>
       </View>
 
-      {/* 메뉴 리스트 */}
-      <View style={styles.container}>
+      {/* 메뉴 리스트 — 항목이 늘어나도 잘리지 않도록 스크롤 */}
+      <ScrollView
+        contentContainerStyle={styles.container}
+        showsVerticalScrollIndicator={false}
+      >
         {/* 회원정보 섹션 */}
         <Text style={[styles.sectionLabel, styles.firstSectionLabel]}>
           회원정보
@@ -415,11 +507,18 @@ const SettingScreen = () => {
           <Text style={styles.rowTitle}>문의하기</Text>
           <RightArrow color={COLORS.gray700} />
         </Pressable>
+        <View style={styles.divider} />
+
+        {/* DEV 섹션 — 개발·QA 확인용 미리보기 (실제 보상 지급·서버 저장 없음) */}
+        <Text style={styles.sectionLabel}>DEV</Text>
         <Pressable style={styles.row} onPress={handlePressOnboardingPreview}>
           <Text style={styles.rowTitle}>온보딩 다시 보기</Text>
           <RightArrow color={COLORS.gray700} />
         </Pressable>
-        <Pressable style={styles.row} onPress={handlePressLevelUpPreview}>
+        <Pressable
+          style={styles.row}
+          onPress={() => handlePressLevelUpPreview()}
+        >
           <Text style={styles.rowTitle}>레벨업 모달 다시 보기</Text>
           <RightArrow color={COLORS.gray700} />
         </Pressable>
@@ -436,8 +535,38 @@ const SettingScreen = () => {
                 <Text style={styles.levelBadgeText}>Lv.{level.id}</Text>
               </Pressable>
             ))}
+          {/* 다음 추천 글이 없을 때의 레벨업 모달 (레벨은 "현재 레벨 + 1" 기준) */}
+          <Pressable
+            style={styles.levelBadge}
+            onPress={() => handlePressLevelUpPreview(false)}
+          >
+            <Text style={styles.levelBadgeText}>다음글x</Text>
+          </Pressable>
         </View>
-      </View>
+
+        {/* 경험치(완독 보상) 모달 미리보기 — 행을 누르면 "다음글o"와 동일 */}
+        <Pressable
+          style={styles.row}
+          onPress={() => showExperiencePreview(true)}
+        >
+          <Text style={styles.rowTitle}>경험치 모달 다시 보기</Text>
+          <RightArrow color={COLORS.gray700} />
+        </Pressable>
+        <View style={styles.levelBadgeRow}>
+          <Pressable
+            style={styles.levelBadge}
+            onPress={() => showExperiencePreview(true)}
+          >
+            <Text style={styles.levelBadgeText}>다음글o</Text>
+          </Pressable>
+          <Pressable
+            style={styles.levelBadge}
+            onPress={() => showExperiencePreview(false)}
+          >
+            <Text style={styles.levelBadgeText}>다음글x</Text>
+          </Pressable>
+        </View>
+      </ScrollView>
     </SafeAreaView>
   );
 };
@@ -468,6 +597,8 @@ const styles = StyleSheet.create({
   container: {
     paddingHorizontal: scaleWidth(20),
     paddingTop: scaleWidth(20),
+    // 스크롤 끝 여백 — 섹션 사이 간격(sectionLabel marginTop 24)과 동일하게 맞춤
+    paddingBottom: scaleWidth(24),
   },
   firstSectionLabel: {
     marginTop: 0,
@@ -537,6 +668,23 @@ const styles = StyleSheet.create({
   levelUpXpText: {
     ...Heading_22EB_Round,
     color: COLORS.puple.main,
+    textAlign: 'center',
+  },
+  // 경험치(완독 보상) 모달 미리보기 전용 스타일 — ArticleDetailScreen과 동일한 값
+  rewardModalXpText: {
+    ...Heading_26EB_Round,
+    color: COLORS.puple.main,
+    textAlign: 'center',
+  },
+  rewardModalDescriptionText: {
+    ...Heading_20EB_Round,
+    color: COLORS.black,
+    textAlign: 'center',
+  },
+  // 다음 추천 글이 없을 때 버튼 위 안내 문구 (ArticleDetailScreen과 동일한 값)
+  noNextArticleText: {
+    ...Body_16M,
+    color: COLORS.gray700,
     textAlign: 'center',
   },
   // 레벨업 모달 이미지 사이즈 260x164 (RewardModal.imageSize와 동일 값)

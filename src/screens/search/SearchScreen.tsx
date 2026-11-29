@@ -1,6 +1,6 @@
 import React, {
   useCallback,
-  //useEffect,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -43,6 +43,8 @@ import SearchIcon from '../../assets/svg/ExploreSearch.svg';
 
 // 탐색 컨텐츠 조회(infinite query)
 import { useExploreContents } from '../../hooks/useExploreContents';
+// 서버 일일 출석 보상 안내(탐색 응답의 attendanceReward)
+import { useAttendanceReward } from '../../hooks/useAttendanceReward';
 import { logEvent } from '../../services/analyticsService';
 import { getImageUrl } from '../../utils/imageUtils';
 
@@ -100,6 +102,20 @@ export default function SearchScreen() {
       refetch();
     }, [refetch]),
   );
+
+  // 일일 출석 보상 안내
+  // 서버는 그날 첫 탐색 호출 응답에만 attendanceReward를 담아준다(이미 출석했으면 null).
+  // 받은 페이지 중 값이 있는 항목을 찾아 보상 모달로 안내한다.
+  // (같은 보상으로 모달이 두 번 뜨지 않도록 훅 내부에서 중복을 막는다)
+  const { handleAttendanceReward } = useAttendanceReward();
+  useEffect(() => {
+    const attendanceReward = data?.pages.find(
+      page => page.attendanceReward,
+    )?.attendanceReward;
+    if (attendanceReward) {
+      handleAttendanceReward(attendanceReward);
+    }
+  }, [data, handleAttendanceReward]);
 
   // 서버 응답(페이지들)을 FlatList에서 쓰는 형태로 가공 + contentId 기준 중복 제거
   const visibleData: NewsItems[] = useMemo(() => {

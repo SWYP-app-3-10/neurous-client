@@ -76,6 +76,25 @@ export interface MissionTodayApiResponse {
 }
 
 /**
+ * 보상 지급 결과 공통 타입
+ *
+ * 글 상세 / 퀴즈 제출 / 콘텐츠 해제 / 탐색(출석) 응답의 reward 계열 필드에 공통으로 사용함.
+ * 해당 행동으로 이번에 지급된 보상이 없으면(이미 받은 보상, 처리 실패 등) 서버는 null을 내려줌.
+ *
+ * TODO(API): 서버 응답 확인 필요 — 광고 해제 응답 예시({ earnedPoint, totalPoint }) 기준으로 정의함.
+ *            경험치 필드(earnedExp 등) 포함 여부와 필드명을 확인하고 optional 여부를 다시 정리할 것.
+ *
+ * @property earnedPoint 이번에 획득한 포인트
+ * @property earnedExp   이번에 획득한 경험치 (서버가 내려주는 경우에만 존재)
+ * @property totalPoint  보상 반영 후 최종 보유 포인트
+ */
+export interface EarnedReward {
+  earnedPoint?: number;
+  earnedExp?: number;
+  totalPoint?: number;
+}
+
+/**
  * 글 상세 정보 타입
  *
  * userApi의 ReadContentDetailContent에서 재사용됨.
@@ -88,6 +107,8 @@ export interface MissionTodayApiResponse {
  * @property contentDate     발행일
  * @property hits            조회수
  * @property imageUrl        대표 이미지 URL
+ * @property reward          글 읽기 보상 (처음 읽을 때만 값이 있고, 다시 읽으면 null)
+ * @property nextContentId   완독 후 이어서 읽을 추천 글 ID (더 읽을 추천 글이 없으면 null)
  */
 export interface ContentDetail {
   contentId: number;
@@ -98,6 +119,12 @@ export interface ContentDetail {
   contentDate: string;
   hits: number;
   imageUrl: string;
+  // TODO(API): 서버 응답 확인 필요 — reward가 data 안(ContentDetail)에 오는지,
+  //            data와 같은 레벨(ContentDetailResponse)에 오는지 확인할 것.
+  reward?: EarnedReward | null;
+  // TODO(API): 서버 필드 미확정 — 백엔드가 다음 글 id 필드를 추가하면 실제 필드명으로 교체할 것.
+  //            undefined(필드 없음) = 서버 미대응, null = 더 읽을 추천 글 없음, number = 다음 글 ID
+  nextContentId?: number | null;
 }
 
 /**
@@ -144,16 +171,45 @@ export interface ContentAccessApiResponse {
 }
 
 /**
- * 콘텐츠 구매 API 응답 타입 (포인트/광고 공통)
+ * 콘텐츠 해제 결과 상태
+ *
+ * - PURCHASED     : 이번 요청으로 새로 해제됨 (포인트 차감 발생)
+ * - ALREADY_OWNED : 이미 해제된 글이라 차감 없이 통과 (usedPoint = 0)
+ */
+export type PurchaseStatus = 'PURCHASED' | 'ALREADY_OWNED';
+
+/**
+ * 콘텐츠 해제 결과 타입 (포인트/광고 공통)
+ *
+ * TODO(API): 서버 응답 확인 필요 — 공지 예시에는 이 객체만 표기돼 있어,
+ *            기존처럼 { status, message, data } 래퍼 안에 들어오는지 확인할 것.
+ *            래퍼 없이 오면 purchase 함수의 반환 타입을 PurchaseResult로 바로 바꿔야 함.
+ *
+ * @property purchaseStatus 해제 처리 결과 상태
+ * @property usedPoint      이번에 차감된 포인트 (이미 해제된 글이면 0)
+ * @property totalPoint     해제 처리 후 최종 보유 포인트
+ * @property reward         해제와 함께 지급된 보상 (광고 해제 시 광고 시청 보상, 없으면 null)
+ */
+export interface PurchaseResult {
+  purchaseStatus: PurchaseStatus;
+  usedPoint: number;
+  totalPoint: number;
+  // TODO(API): 서버 응답 확인 필요 — 포인트 해제 시 reward가 항상 null인지 확인할 것.
+  //            광고 해제 시 최상위 totalPoint와 reward.totalPoint 중 어느 쪽이 최종 잔액인지 확인할 것.
+  reward: EarnedReward | null;
+}
+
+/**
+ * 콘텐츠 해제 API 응답 타입 (포인트/광고 공통)
  *
  * @property status   HTTP 상태 코드
  * @property message  안내 메시지
- * @property data     처리 결과 문자열
+ * @property data     해제 처리 결과
  */
 export interface PurchaseContentResponse {
   status: number;
   message: string;
-  data: string;
+  data: PurchaseResult;
 }
 
 /**
@@ -301,13 +357,21 @@ export interface UserLevelInformation {
 /**
  * 퀴즈 제출 응답 data 필드 타입
  *
+ * 글 읽기 경험치(5xp)는 더 이상 퀴즈 보상에 포함되지 않음 (글 상세 진입 시 별도 지급).
+ * 같은 글의 퀴즈를 다시 제출하면 서버가 409를 반환하며, 보상은 첫 제출 때만 지급됨.
+ *
+ * TODO(API): 서버 응답 확인 필요 — 공지상 "reward" 필드가 추가됨. 기존 rewardResponse를
+ *            대체하는지, 함께 내려오는지 확인 후 사용하지 않는 쪽을 제거할 것.
+ *
  * @property quizResultResponse   채점 결과
- * @property rewardResponse       획득 리워드
+ * @property rewardResponse       [기존] 획득 리워드
+ * @property reward               [신규] 획득 리워드 (재제출 등으로 지급이 없으면 null)
  * @property userLevelInformation 레벨업 발생 시 포함 (없으면 undefined)
  */
 export interface SubmitQuizData {
   quizResultResponse: QuizResultResponse;
-  rewardResponse: RewardResponse;
+  rewardResponse?: RewardResponse;
+  reward?: EarnedReward | null;
   userLevelInformation?: UserLevelInformation;
 }
 
@@ -478,7 +542,7 @@ export const fetchContentAccess = async (
  *
  * @param userId     현재 로그인된 유저 ID
  * @param contentId  구매할 콘텐츠 ID
- * @returns          구매 처리 결과
+ * @returns          해제 결과 (purchaseStatus / usedPoint / totalPoint / reward)
  * @throws           포인트 부족 / 네트워크 오류 시 에러
  */
 export const purchaseContentWithPoint = async (
@@ -511,7 +575,7 @@ export const purchaseContentWithPoint = async (
  *
  * @param userId     현재 로그인된 유저 ID
  * @param contentId  구매할 콘텐츠 ID
- * @returns          구매 처리 결과
+ * @returns          해제 결과 (purchaseStatus / usedPoint / totalPoint / reward)
  * @throws           네트워크 오류 또는 서버 에러 시 에러
  */
 export const purchaseContentWithAd = async (
@@ -615,7 +679,7 @@ export const fetchQuiz = async (
  * @param userId       현재 로그인된 유저 ID
  * @param requestBody  제출할 퀴즈 ID, 선택 답안, 연결 콘텐츠 ID
  * @returns            채점 결과, 획득 리워드, 레벨업 정보(선택)
- * @throws             네트워크 오류 또는 서버 에러 시 에러
+ * @throws             같은 글 퀴즈 재제출 시 409 / 네트워크 오류 또는 서버 에러 시 에러
  */
 export const submitQuiz = async (
   userId: number,

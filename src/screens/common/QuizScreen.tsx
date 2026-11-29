@@ -24,6 +24,11 @@
  *   6. 포인트/경험치 지급 (로컬 상태) → 정답 체크 화면으로 전환
  *   7. "완료" 버튼 클릭 → 리워드 팝업 표시
  *   8. 리워드 팝업 "확인" 클릭 → 팝업 제거 후 원래 화면으로 이동 (mission 또는 search)
+ *
+ * 보상 정책:
+ *   - 퀴즈 보상은 같은 글 기준 첫 제출 때 한 번만 지급된다.
+ *   - 글 읽기 경험치는 글 상세 진입 시점에 별도로 지급되며, 퀴즈 보상에는 포함되지 않는다.
+ *   - 같은 글의 퀴즈를 다시 제출하면 서버가 409를 반환한다 → 안내 토스트 후 원래 화면으로 이동.
  */
 
 import React, { useState, useRef, useEffect } from 'react';
@@ -47,7 +52,10 @@ import {
   Heading_24EB_Round,
   Heading_26EB_Round,
 } from '../../styles/typography';
-import { SUCCESS_TOAST_PRESET } from '../../components/toastPresets';
+import {
+  SUCCESS_TOAST_PRESET,
+  NOTICE_TOAST_PRESET,
+} from '../../components/toastPresets';
 import Header from '../../components/Header';
 import Button from '../../components/Button';
 import BottomCtaBar from '../../components/BottomCtaBar';
@@ -174,7 +182,7 @@ const QuizScreen: React.FC = () => {
   const showRewardModal = useShowRewardModal();
   const showToastModal = useShowToastModal();
   const hideModal = useHideModal();
-  const { addPoints } = usePointStore();
+  const { addPoints, setPoints } = usePointStore();
   const { addExperience } = useExperienceStore();
   const setPendingLevelUp = useLevelUpStore(state => state.setPendingLevelUp);
   const pendingLevelUp = useLevelUpStore(state => state.pendingLevelUp);
@@ -539,10 +547,12 @@ const QuizScreen: React.FC = () => {
    * 변경된 보상 처리 방식:
    *   - ArticleDetailScreen에서는 퀴즈 화면 이동만 처리
    *   - QuizScreen에서 퀴즈 제출 API가 성공했을 때 포인트/경험치를 지급
+   *   - 글 읽기 경험치(5xp)는 퀴즈 보상에 포함되지 않음 (글 상세 진입 시 별도 지급)
    *
    * 에러 처리:
    *   - 완독 체크 API 호출에 실패해도 퀴즈 제출은 계속 진행
    *   - 퀴즈 제출 API가 실패하면 보상 지급 및 정답 체크 화면 전환을 하지 않음
+   *   - 409(이미 제출한 퀴즈): 보상 없이 안내 토스트를 띄우고 원래 화면으로 이동
    */
   const handleNext = async () => {
     console.log('[QuizScreen] 퀴즈 제출 버튼 클릭');
@@ -594,8 +604,20 @@ const QuizScreen: React.FC = () => {
       const response = await submitQuiz(userInfo.userId, submitRequest);
       console.log('[퀴즈 제출 API] 응답:', JSON.stringify(response, null, 2));
 
-      const { quizResultResponse, rewardResponse, userLevelInformation } =
-        response.data;
+      const { quizResultResponse, userLevelInformation } = response.data;
+
+      // 보상 필드 정규화
+      // TODO(API): 서버 응답 확인 필요 — 신규 reward와 기존 rewardResponse 중 실제로 내려오는
+      //            필드를 확인한 뒤, 사용하지 않는 쪽 분기를 제거할 것.
+      const rawReward = response.data.reward ?? response.data.rewardResponse;
+      const rewardResponse = rawReward
+        ? {
+            earnedPoint: rawReward.earnedPoint ?? 0,
+            earnedExp: rawReward.earnedExp ?? 0,
+          }
+        : undefined;
+      // 서버가 보상 반영 후 최종 잔액을 내려주는 경우에만 존재 (신규 reward 필드)
+      const rewardTotalPoint = response.data.reward?.totalPoint;
 
       console.log('[퀴즈 제출 API] 데이터:', {
         isAnswerCorrect: quizResultResponse?.isAnswerCorrect,
@@ -625,7 +647,12 @@ const QuizScreen: React.FC = () => {
        *   - 퀴즈 제출 API가 성공했을 때만 지급한다.
        */
       if (rewardResponse) {
-        addPoints(rewardResponse.earnedPoint);
+        // 서버 최종 잔액이 있으면 그 값으로 맞추고, 없으면 획득량만큼 로컬에 더한다
+        if (typeof rewardTotalPoint === 'number') {
+          setPoints(rewardTotalPoint);
+        } else {
+          addPoints(rewardResponse.earnedPoint);
+        }
         addExperience(rewardResponse.earnedExp);
 
         // 캐릭터 탭 진입 전 미리 최신 정보를 백그라운드로 받아둠
@@ -681,6 +708,26 @@ const QuizScreen: React.FC = () => {
       setQuizState('feedback');
     } catch (error: any) {
       console.error('[퀴즈] 제출 실패:', error);
+
+      // 409: 같은 글의 퀴즈를 이미 제출한 경우 (보상은 첫 제출 때만 지급됨)
+      // 문제 화면에 머무르면 계속 409가 반복되므로, 안내 후 원래 화면으로 돌려보낸다.
+      // (axios 인터셉터의 공통 오류 토스트는 모달이 하나만 표시되는 구조라 이 토스트로 대체됨)
+      if (error?.response?.status === 409) {
+        // TODO(API): 서버 응답 확인 필요 — 409 응답 바디의 message 필드 유무/문구를 확인할 것.
+        // TODO(QA): Figma 퀴즈 재제출 안내 토스트 문구 확인 필요 (아래 기본 문구는 임시값)
+        const serverMessage = error.response?.data?.message;
+        showToastModal({
+          ...NOTICE_TOAST_PRESET,
+          message:
+            typeof serverMessage === 'string' && serverMessage.length > 0
+              ? serverMessage
+              : '이미 제출한 퀴즈예요',
+          duration: 2200,
+        });
+        navigation.dispatch(createQuizCompleteNavigation(returnTo, articleId));
+        return;
+      }
+
       isSubmittingQuizRef.current = false;
     }
   };
@@ -723,12 +770,18 @@ const QuizScreen: React.FC = () => {
 
     // 아티클 "다 읽었어요" 보상 모달과 같은 공용 컴포넌트를 사용한다. 다만 퀴즈를
     // 이미 풀고 난 직후라 "퀴즈 풀고 더 얻기" 보조 액션은 표시하지 않는다.
-    const exp = quizResult?.isAnswerCorrect
-      ? QUIZ_CORRECT_EXPERIENCE
-      : QUIZ_INCORRECT_EXPERIENCE;
-    const point = quizResult?.isAnswerCorrect
-      ? QUIZ_CORRECT_POINT
-      : QUIZ_INCORRECT_POINT;
+    //
+    // 칩에 표시할 보상은 퀴즈 제출 API가 실제로 지급한 값(earnedReward)을 우선 사용한다.
+    // 서버 보상 값을 받지 못한 경우에만 config/rewards.ts 기준값(정답/오답)으로 대체한다.
+    // (기준값만 쓰면 서버 보상 정책이 바뀔 때 실제 지급액과 표시가 어긋나기 때문)
+    const exp =
+      earnedReward?.exp ??
+      (quizResult?.isAnswerCorrect
+        ? QUIZ_CORRECT_EXPERIENCE
+        : QUIZ_INCORRECT_EXPERIENCE);
+    const point =
+      earnedReward?.point ??
+      (quizResult?.isAnswerCorrect ? QUIZ_CORRECT_POINT : QUIZ_INCORRECT_POINT);
 
     // 이번 제출로 레벨업이 발생했으면(levelUpStore에 기록돼있으면) 폭죽 UI 대신
     // 레벨업 UI(캐릭터 이미지 + "축하해요! 레벨 업!")로 바꿔서 보여준다.

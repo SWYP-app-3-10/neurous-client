@@ -55,6 +55,8 @@ export interface RewardModalProps {
   bottomTopContent?: ReactNode;
   /** 실제 지급된 보상만 담은 리워드 칩 목록 */
   rewards: RewardChip[];
+  /** 버튼 영역 맨 위(주 버튼 바로 위)에 들어가는 선택적 안내 콘텐츠 (예: "추천 글을 다 읽었어요!") */
+  actionsTopContent?: ReactNode;
 
   primaryAction: RewardModalAction;
   secondaryAction?: RewardModalAction;
@@ -74,6 +76,7 @@ const RewardModal: React.FC<RewardModalProps> = ({
   topContent,
   bottomTopContent,
   rewards,
+  actionsTopContent,
   primaryAction,
   secondaryAction,
   dismissAction,
@@ -174,6 +177,14 @@ const RewardModal: React.FC<RewardModalProps> = ({
                 <Spacer num={20} />
 
                 <View style={styles.buttonGroup}>
+                  {/* (선택) 버튼 위 안내 콘텐츠 — 버튼 사이와 같은 간격(14)으로 배치 */}
+                  {actionsTopContent && (
+                    <>
+                      {actionsTopContent}
+                      <Spacer num={14} />
+                    </>
+                  )}
+
                   <Button
                     variant="primary"
                     title={primaryAction.title}

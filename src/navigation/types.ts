@@ -248,12 +248,16 @@ export type FullScreenStackParamList = {
    * @param returnTo - 글을 읽은 후 돌아갈 화면 ('mission' | 'search', 선택)
    * @param openType - 글 열기 유형 ('free' | 'ad' | 'point', 선택)
    * @param entrySource - 진입 경로 (Mixpanel article_start용, 선택)
+   * @param usedPoint - 글 해제에 사용된 포인트 (해제 API 응답값, 열기 안내 토스트용, 선택)
+   * @param earnedPoint - 광고 시청으로 획득한 포인트 (광고 해제 API 응답값, 열기 안내 토스트용, 선택)
    */
   [RouteNames.ARTICLE_DETAIL]: {
     articleId: number;
     returnTo?: 'mission' | 'search';
     openType?: 'free' | 'ad' | 'point';
     entrySource?: 'home' | 'explore' | 'search' | 'my_page';
+    usedPoint?: number;
+    earnedPoint?: number;
   };
 
   /**

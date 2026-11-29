@@ -60,9 +60,10 @@ article_start
 | `mission_complete`           | 동일 세션에서 미완료였던 미션이 완료로 전환 | `mission_type`                                                                              |
 | `reward_history_view`        | 보상 내역 로딩 완료                         | `item_count`                                                                                |
 | `reward_history_detail_view` | 보상 내역 상세 펼침                         | `has_xp`, `has_point`                                                                       |
-| `level_up_preview_view`      | 설정의 레벨업 미리보기 노출                 | `preview_level`                                                                             |
+| `level_up_preview_view`      | 설정의 레벨업 미리보기 노출                 | `preview_level`, `has_next_article`                                                         |
+| `experience_modal_preview_view` | 설정의 경험치(완독 보상) 모달 미리보기 노출 | `has_next_article`                                                                       |
 
-`reward_source`는 `article_read`, `quiz_correct`, `quiz_wrong`, `daily_attendance`, `weekly_attendance`를 사용합니다. 광고 보상은 팝업이 없으므로 `ad_watch_complete`로 기록합니다. `level_result_source`의 `server`는 서버 판정, `client_estimate`는 현재 클라이언트 계산값입니다.
+`reward_source`는 `article_read`, `quiz_correct`, `quiz_wrong`, `daily_attendance`, `weekly_attendance`를 사용합니다. `weekly_attendance`는 일요일에 나의 레벨 화면의 주간 출석표(서버 `attendance`)상 월~토가 전부 출석이면 데일리와 별도로 전송하며, 수치는 기준값(40P/10XP)입니다. 출석 `reward_popup_action`에는 `includes_weekly_reward`를 함께 보냅니다. 광고 보상은 팝업이 없으므로 `ad_watch_complete`로 기록합니다. `level_result_source`의 `server`는 서버 판정, `client_estimate`는 현재 클라이언트 계산값입니다.
 
 `reward_popup_action.action` 값:
 
@@ -78,7 +79,7 @@ article_start
 | `point_use_popup_view` | 포인트 사용 안내 노출    | `article_id`, `category`                                     |
 | `point_use_confirm`    | 포인트로 새 글 읽기 선택 | `article_id`, `category`                                     |
 | `ad_popup_view`        | 광고 시청 안내 노출      | `article_id`, `category`                                     |
-| `ad_watch_complete`    | 리워드 광고 보상 획득    | `article_id`, `reward_type`, `reward_source`, `point_amount` |
+| `ad_watch_complete`    | 리워드 광고 보상 획득 (광고 해제 API 응답 후) | `article_id`, `reward_type`, `reward_source`, `point_amount`(서버 지급값, 없으면 null) |
 | `search_result_click`  | 검색 결과의 글 클릭      | `article_id`, `category`                                     |
 
 ### 사용자 설정·성장
@@ -115,7 +116,7 @@ article_start
 | 글·완독·원문·보상                | `src/screens/common/ArticleDetailScreen.tsx`                                                      |
 | 읽은 글 퀴즈 진입                | `src/screens/common/ReadArticleDetailScreen.tsx`                                                  |
 | 퀴즈·난이도 평가·퀴즈 보상       | `src/screens/common/QuizScreen.tsx`                                                               |
-| 출석 보상·레벨업                 | `src/screens/main/MissionScreen.tsx`                                                              |
+| 출석 보상·레벨업                 | `src/hooks/useAttendanceReward.tsx` (`src/screens/search/SearchScreen.tsx`에서 호출)              |
 | 포인트/광고 진입 및 완료         | `src/hooks/useArticleNavigation.ts`, `src/screens/common/AdLoadingScreen.tsx`                     |
 | 알림                             | `src/screens/common/NotificationScreen.tsx`, `src/screens/myPage/SettingScreen.tsx`               |
 | 보상 내역                        | `src/screens/character/history/PointHistoryScreen.tsx`                                            |

@@ -7,6 +7,7 @@
  */
 import client from './client';
 import { getUserInfo } from '../services/authService';
+import type { EarnedReward } from './missionApi';
 
 // ─────────────────────────────────────────────────────────────
 // 타입 정의
@@ -52,6 +53,8 @@ export interface ContentResponse {
  * @property totalElements  전체 항목 수 (선택)
  * @property nextBatchTime  [구버전] 다음 배치 시간 (선택)
  * @property updatedContent [구버전] 콘텐츠 업데이트 여부 (선택)
+ * @property attendanceReward 일일 출석 보상 (그날 첫 진입 시에만 값이 있고,
+ *                            이미 출석했거나 서버 출석 처리 중 오류가 나면 null)
  */
 export interface ExploreResponse {
   contents: ContentResponse[];
@@ -66,6 +69,9 @@ export interface ExploreResponse {
   // 구버전 필드 (남아있을 수도 있어 optional)
   nextBatchTime?: string | null;
   updatedContent?: boolean;
+
+  // 일일 출석 보상 (그날 첫 호출에만 값이 있음)
+  attendanceReward?: EarnedReward | null;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -149,6 +155,12 @@ export const fetchExploreContents = async (params: {
       // 구버전 필드 — 값이 있으면 보존, 없으면 기본값
       nextBatchTime: raw?.nextBatchTime ?? null,
       updatedContent: raw?.updatedContent ?? undefined,
+
+      // TODO(API): 서버 응답 확인 필요 — attendanceReward 내부 필드 구성과,
+      //            위클리 출석 보상이 합산돼서 오는지 별도 필드로 오는지 확인할 것.
+      //            카테고리 탐색(/explore/:category)에서도 내려오는지도 확인할 것.
+      // 일일 출석 보상 — 서버가 null로 내려주는 경우(이미 출석/처리 실패)도 그대로 null 유지
+      attendanceReward: raw?.attendanceReward ?? null,
     };
 
     console.log('[API Response Success]:', {
@@ -158,6 +170,7 @@ export const fetchExploreContents = async (params: {
       size: mapped.size,
       totalPages: mapped.totalPages,
       last: mapped.last,
+      attendanceReward: mapped.attendanceReward,
     });
 
     return mapped;
