@@ -56,14 +56,21 @@ article_start
 | `reward_popup_view`          | 보상 팝업이 실제로 표시될 때                | `reward_type`, `reward_source`, `xp_amount`, `point_amount`, `is_level_up`, `modal_variant` |
 | `reward_popup_action`        | 보상 팝업 버튼/닫기 액션                    | `reward_source`, `action`, `is_level_up`                                                    |
 | `level_up_popup_view`        | 레벨업 형태의 보상 팝업 노출                | `level_before`, `level_after`, `reward_source`, `level_result_source`                       |
-| `level_up_popup_confirm`     | 출석 레벨업 팝업 확인                       | 위 레벨업 property                                                                          |
+| `level_up_popup_confirm`     | (현재 발생 지점 없음) 이전 출석 레벨업 팝업 확인 | 위 레벨업 property — 2026-12 탐색 출석 팝업 삭제로 더 이상 전송되지 않음                    |
 | `mission_complete`           | 동일 세션에서 미완료였던 미션이 완료로 전환 | `mission_type`                                                                              |
 | `reward_history_view`        | 보상 내역 로딩 완료                         | `item_count`                                                                                |
 | `reward_history_detail_view` | 보상 내역 상세 펼침                         | `has_xp`, `has_point`                                                                       |
 | `level_up_preview_view`      | 설정의 레벨업 미리보기 노출                 | `preview_level`, `has_next_article`                                                         |
 | `experience_modal_preview_view` | 설정의 경험치(완독 보상) 모달 미리보기 노출 | `has_next_article`                                                                       |
 
-`reward_source`는 `article_read`, `quiz_correct`, `quiz_wrong`, `daily_attendance`, `weekly_attendance`를 사용합니다. `weekly_attendance`는 일요일에 나의 레벨 화면의 주간 출석표(서버 `attendance`)상 월~토가 전부 출석이면 데일리와 별도로 전송하며, 수치는 기준값(40P/10XP)입니다. 출석 `reward_popup_action`에는 `includes_weekly_reward`를 함께 보냅니다. 광고 보상은 팝업이 없으므로 `ad_watch_complete`로 기록합니다. `level_result_source`의 `server`는 서버 판정, `client_estimate`는 현재 클라이언트 계산값입니다.
+`reward_source`는 `article_read`, `quiz_correct`, `quiz_wrong`, `daily_attendance`, `weekly_attendance`, `mission_complete`, `all_mission_complete`를 사용합니다.
+
+- 보상 모달은 하나로 보여주지만 `reward_popup_view`는 보상 출처별로 남깁니다. 기본 이벤트(`article_read` 또는 `quiz_correct`/`quiz_wrong`) 1건에 더해, 서버 응답 `reward.details`의 출석·미션 항목마다 `reward_source`/`xp_amount`/`point_amount`만 바꾼 이벤트를 추가로 전송합니다.
+- 출석(`daily_attendance`, `weekly_attendance`)은 퀴즈 제출 응답에서만 나옵니다. 미션(`mission_complete`, `all_mission_complete`)은 글 읽기·퀴즈 제출 응답 모두에서 나올 수 있습니다.
+- 기본 이벤트의 `xp_amount`/`point_amount`는 이번 요청으로 받은 합계(`earnedExp`/`earnedPoint`)입니다.
+- 광고 보상은 팝업이 없으므로 `ad_watch_complete`로 기록합니다.
+- `level_result_source`는 모든 경로에서 `server`(서버 응답의 `reward.levelUp`)입니다. 이전의 `client_estimate`, 출석 `reward_popup_action`의 `includes_weekly_reward`는 2026-12부터 전송하지 않습니다.
+- "다음 글 보기"로 연 글의 `article_start.entry_source`는 처음 글을 연 경로를 그대로 이어받습니다(퀴즈 레벨업 모달에서 이동하면 홈/탐색/마이페이지 기준).
 
 `reward_popup_action.action` 값:
 
@@ -116,7 +123,7 @@ article_start
 | 글·완독·원문·보상                | `src/screens/common/ArticleDetailScreen.tsx`                                                      |
 | 읽은 글 퀴즈 진입                | `src/screens/common/ReadArticleDetailScreen.tsx`                                                  |
 | 퀴즈·난이도 평가·퀴즈 보상       | `src/screens/common/QuizScreen.tsx`                                                               |
-| 출석 보상·레벨업                 | `src/hooks/useAttendanceReward.tsx` (`src/screens/search/SearchScreen.tsx`에서 호출)              |
+| 출석·미션 보상 이벤트 속성 변환  | `src/utils/rewardDetails.ts` (`getExtraRewardEventProperties`)                                    |
 | 포인트/광고 진입 및 완료         | `src/hooks/useArticleNavigation.ts`, `src/screens/common/AdLoadingScreen.tsx`                     |
 | 알림                             | `src/screens/common/NotificationScreen.tsx`, `src/screens/myPage/SettingScreen.tsx`               |
 | 보상 내역                        | `src/screens/character/history/PointHistoryScreen.tsx`                                            |
