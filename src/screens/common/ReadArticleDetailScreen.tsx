@@ -10,6 +10,7 @@
  *   3. 스크롤에 따라 "퀴즈 보기" / "맨 위로" 버튼 자동 전환 (퀴즈를 푼 글에서만)
  *   4. 플로팅 버튼으로 퀴즈 섹션으로 빠르게 이동
  *   5. 퀴즈를 안 푼 글은 하단 "퀴즈 풀기" 버튼으로 퀴즈 화면에 진입 (완료 후 이 화면으로 복귀)
+ *   6. 본문 아래 출처(언론사명) 표시 (서버가 source를 내려준 경우에만)
  *
  * 주의:
  *   - 읽기만 하고 퀴즈를 안 푼 글은 API 응답의 quiz가 undefined이며,
@@ -48,6 +49,7 @@ import Header from '../../components/Header';
 import Button from '../../components/Button';
 import { BOTTOM_CTA_PADDING } from '../../components/BottomCtaBar';
 import ArticleContent from '../../components/ArticleContent';
+import ArticleSource from '../../components/ArticleSource';
 import QuizFeedback from '../../components/QuizFeedback';
 import Spacer from '../../components/Spacer';
 import { useScrollToQuiz } from '../../hooks/useScrollToQuiz';
@@ -370,6 +372,14 @@ const ReadArticleDetailScreen = () => {
       >
         {/* 글 내용 */}
         <ArticleContent content={contentDetail.content} />
+
+        {/* 출처 (언론사명) — 서버가 출처를 내려준 경우에만 표시 */}
+        {contentDetail.content.source ? (
+          <>
+            <Spacer num={32} />
+            <ArticleSource source={contentDetail.content.source} />
+          </>
+        ) : null}
 
         {/* 퀴즈 섹션 (정답/오답 피드백 포함) */}
         {quiz && (
