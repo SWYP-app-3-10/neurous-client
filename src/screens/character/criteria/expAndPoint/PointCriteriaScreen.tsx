@@ -48,28 +48,27 @@ import { DEFAULT_REWARDS_CONFIG } from '../../../../config/rewards';
 type CriteriaRow = { label: string; xp: string; p: string };
 
 /**
- * 미션 달성 줄 (서버 기준표에 없는 항목이라 임시로 하드코딩)
+ * 기준 목록 줄 정의 (배열 순서 = 화면 표시 순서)
  *
- * TODO(API): 서버 응답 확인 필요 — 미션 달성 보상이 서버 기준표에 포함되는지 서버에 문의 중.
- *            포함되면 이 줄을 지우고 CRITERIA_ROW_LABELS에 type을 추가할 것.
- *            보상 자체가 없어졌으면 이 줄을 삭제할 것. 수치(40 XP / 40 P)도 임시값.
+ * - types: 이 줄에 해당하는 서버 type 목록. 첫 번째가 학습 보상 기준 이름이고,
+ *          기준표 API가 아직 이전 이름으로 내려줄 수 있어 이전 이름도 함께 둔다.
+ * - label: 이 화면 전용 짧은 라벨
  */
-const MISSION_ROW: CriteriaRow = {
-  label: '미션 달성 시',
-  xp: '40 XP',
-  p: '40 P',
-};
-
-/**
- * 서버 type → 이 화면 전용 짧은 라벨 매핑 (배열 순서 = 화면 표시 순서)
- */
-const CRITERIA_ROW_LABELS: { type: RewardStandardType; label: string }[] = [
-  { type: 'READ_CONTENT', label: '글 읽기 시' },
-  { type: 'QUIZ_CORRECT', label: '퀴즈 정답 시' },
-  { type: 'QUIZ_WRONG', label: '퀴즈 오답 시' },
-  { type: 'ATTENDANCE_TODAY', label: '데일리 출석 시' },
-  { type: 'ATTENDANCE_WEEK', label: '위클리 출석 시' },
-  { type: 'WATCH_AD', label: '광고 시청 시' },
+const CRITERIA_ROW_LABELS: { types: RewardStandardType[]; label: string }[] = [
+  { types: ['MISSION_ACCOMPLISHED_TODAY'], label: '미션 달성 시' },
+  { types: ['MISSION_ALL_ACCOMPLISHED_TODAY'], label: '미션 모두 달성 시' },
+  { types: ['READ_THE_CONTENT', 'READ_CONTENT'], label: '글 읽기 시' },
+  { types: ['QUIZ_ANSWERS', 'QUIZ_CORRECT'], label: '퀴즈 정답 시' },
+  { types: ['QUIZ_CHALLENGE', 'QUIZ_WRONG'], label: '퀴즈 오답 시' },
+  {
+    types: ['ATTENDANCE_COMPLETED_TODAY', 'ATTENDANCE_TODAY'],
+    label: '데일리 출석 시',
+  },
+  {
+    types: ['ATTENDANCE_COMPLETED_THIS_WEEK', 'ATTENDANCE_WEEK'],
+    label: '위클리 출석 시',
+  },
+  { types: ['WATCH_AD'], label: '광고 시청 시' },
 ];
 
 /**
@@ -77,31 +76,43 @@ const CRITERIA_ROW_LABELS: { type: RewardStandardType; label: string }[] = [
  */
 const DEFAULT_REWARD_STANDARDS: RewardStandard[] = [
   {
-    type: 'ATTENDANCE_TODAY',
+    type: 'MISSION_ACCOMPLISHED_TODAY',
+    item: '',
+    point: DEFAULT_REWARDS_CONFIG.missionPoint,
+    exp: DEFAULT_REWARDS_CONFIG.missionExperience,
+  },
+  {
+    type: 'MISSION_ALL_ACCOMPLISHED_TODAY',
+    item: '',
+    point: DEFAULT_REWARDS_CONFIG.allMissionPoint,
+    exp: DEFAULT_REWARDS_CONFIG.allMissionExperience,
+  },
+  {
+    type: 'ATTENDANCE_COMPLETED_TODAY',
     item: '',
     point: DEFAULT_REWARDS_CONFIG.dailyAttendancePoint,
     exp: DEFAULT_REWARDS_CONFIG.dailyAttendanceExperience,
   },
   {
-    type: 'ATTENDANCE_WEEK',
+    type: 'ATTENDANCE_COMPLETED_THIS_WEEK',
     item: '',
     point: DEFAULT_REWARDS_CONFIG.weeklyAttendancePoint,
     exp: DEFAULT_REWARDS_CONFIG.weeklyAttendanceExperience,
   },
   {
-    type: 'READ_CONTENT',
+    type: 'READ_THE_CONTENT',
     item: '',
     point: 0,
     exp: DEFAULT_REWARDS_CONFIG.articleReadExperience,
   },
   {
-    type: 'QUIZ_CORRECT',
+    type: 'QUIZ_ANSWERS',
     item: '',
     point: DEFAULT_REWARDS_CONFIG.quizCorrectPoint,
     exp: DEFAULT_REWARDS_CONFIG.quizCorrectExperience,
   },
   {
-    type: 'QUIZ_WRONG',
+    type: 'QUIZ_CHALLENGE',
     item: '',
     point: DEFAULT_REWARDS_CONFIG.quizIncorrectPoint,
     exp: DEFAULT_REWARDS_CONFIG.quizIncorrectExperience,
@@ -127,20 +138,23 @@ const formatPoint = (point: number) => (point > 0 ? `${point} P` : '');
 /**
  * 서버 기준표를 화면 표시용 줄 목록으로 변환한다.
  *
- * - 순서: 미션 달성 → CRITERIA_ROW_LABELS 순서
+ * - 순서: CRITERIA_ROW_LABELS 순서
  * - 서버 배열에 특정 type이 빠져 있으면 기본값으로 채워 줄이 사라지지 않게 한다.
  * - 매핑에 없는 새 type이 오면 서버 item 문구를 라벨로 써서 맨 뒤에 붙인다.
  */
 const buildCriteriaRows = (standards: RewardStandard[]): CriteriaRow[] => {
   const serverByType = new Map(standards.map(s => [s.type, s]));
-  const defaultByType = new Map(
-    DEFAULT_REWARD_STANDARDS.map(s => [s.type, s]),
-  );
+  const defaultByType = new Map(DEFAULT_REWARD_STANDARDS.map(s => [s.type, s]));
+  // 매핑된 모든 type (이전 이름 포함) — 새 type 판별용
+  const knownTypes = new Set(CRITERIA_ROW_LABELS.flatMap(row => row.types));
 
-  const rows: CriteriaRow[] = [MISSION_ROW];
+  const rows: CriteriaRow[] = [];
 
-  CRITERIA_ROW_LABELS.forEach(({ type, label }) => {
-    const standard = serverByType.get(type) ?? defaultByType.get(type);
+  CRITERIA_ROW_LABELS.forEach(({ types, label }) => {
+    // 서버 값 중 이 줄의 type(이전 이름 포함)과 맞는 첫 항목 → 없으면 기본값
+    const standard =
+      types.map(type => serverByType.get(type)).find(Boolean) ??
+      defaultByType.get(types[0]);
     if (standard) {
       rows.push({
         label,
@@ -151,7 +165,7 @@ const buildCriteriaRows = (standards: RewardStandard[]): CriteriaRow[] => {
   });
 
   standards
-    .filter(s => !CRITERIA_ROW_LABELS.some(row => row.type === s.type))
+    .filter(s => !knownTypes.has(s.type))
     .forEach(s => {
       rows.push({
         label: s.item,
@@ -173,8 +187,7 @@ const findDescription = (
   rewardType: string,
   fallback: string,
 ) =>
-  descriptions?.find(d => d.rewardType === rewardType)?.description ||
-  fallback;
+  descriptions?.find(d => d.rewardType === rewardType)?.description || fallback;
 
 type RowItemProps = {
   label: string;
