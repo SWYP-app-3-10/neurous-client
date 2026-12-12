@@ -20,26 +20,22 @@
  *   2. 난이도 선택 → 피드백 저장 → 즉시 분석 → 조건 충족 시 난이도 제안 팝업
  *   3. 퀴즈 데이터 로드 (fetchQuiz API)
  *   4. 사용자가 선택지 선택
- *   5. "다음" 버튼 클릭 → 완독 체크 API 호출 → submitQuiz API 호출
- *   6. 포인트/경험치 지급 (로컬 상태) → 정답 체크 화면으로 전환
+ *   5. "다음" 버튼 클릭 → submitQuiz API 호출
+ *   6. 서버 잔액으로 포인트/경험치 동기화 (로컬 상태) → 정답 체크 화면으로 전환
  *   7. "완료" 버튼 클릭 → 리워드 팝업 표시
  *   8. 리워드 팝업 "확인" 클릭 → 팝업 제거 후 원래 화면으로 이동 (mission 또는 search)
  *
  * 보상 정책:
  *   - 퀴즈 보상은 같은 글 기준 첫 제출 때 한 번만 지급된다.
+ *   - 퀴즈 제출 응답의 reward에 퀴즈 보상과 함께 데일리/위클리 출석, 미션 보상,
+ *     레벨업 결과가 모두 담겨 오며, 보상 모달에서 항목별 배지로 한 번에 안내한다.
+ *     (출석은 학습 1회 = 글을 다 읽고 퀴즈 제출 기준으로 서버가 판단)
  *   - 글 읽기 경험치는 글 상세 진입 시점에 별도로 지급되며, 퀴즈 보상에는 포함되지 않는다.
  *   - 같은 글의 퀴즈를 다시 제출하면 서버가 409를 반환한다 → 안내 토스트 후 원래 화면으로 이동.
  */
 
 import React, { useState, useRef, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  Pressable,
-  Linking,
-} from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS, scaleWidth, BORDER_RADIUS } from '../../styles/global';
 import {
@@ -89,7 +85,18 @@ import {
   QUIZ_INCORRECT_EXPERIENCE,
   QUIZ_INCORRECT_POINT,
 } from '../../config/rewards';
-import { fetchQuiz, QuizResponse, submitQuiz } from '../../api/missionApi';
+import {
+  fetchQuiz,
+  QuizResponse,
+  submitQuiz,
+  LearningReward,
+} from '../../api/missionApi';
+import {
+  toRewardChips,
+  getExtraRewardEventProperties,
+} from '../../utils/rewardDetails';
+import { useArticleNavigation } from '../../hooks/useArticleNavigation';
+import { parseLevelNumber } from '../../api/characterApi';
 import { getUserInfo } from '../../services/authService';
 import { logEvent, logScreenView } from '../../services/analyticsService';
 import { FullScreenStackParamList } from '../../navigation/types';
@@ -141,6 +148,24 @@ const QuizScreen: React.FC = () => {
   const quizEntrySource =
     returnTo === 'read' ? 'read_article_detail' : 'article_detail';
 
+  /**
+   * 레벨업 모달 "다음 글 보기" 이동용 훅
+   *
+   * 다음 글도 열람권/포인트/광고 해제 확인이 필요하므로 카드 클릭과 같은 흐름을 재사용하고,
+   * 퀴즈 화면을 다음 글 화면으로 교체(replaceCurrent)해 퀴즈로 되돌아오지 않게 한다.
+   * 읽은 글(마이페이지)에서 들어온 경우 다음 글은 홈 흐름으로 이어서 읽는 것으로 본다.
+   */
+  const { handleArticlePress: openNextArticle } = useArticleNavigation({
+    returnTo: returnTo === 'search' ? 'search' : 'mission',
+    entrySource:
+      returnTo === 'search'
+        ? 'explore'
+        : returnTo === 'read'
+          ? 'my_page'
+          : 'home',
+    replaceCurrent: true,
+  });
+
   // ──────────────────────────────────────────────
   // State
   // ──────────────────────────────────────────────
@@ -168,11 +193,11 @@ const QuizScreen: React.FC = () => {
     isAnswerCorrect: boolean;
   } | null>(null);
 
-  /** 퀴즈 제출로 획득한 보상 (리워드 팝업 Mixpanel 이벤트용) */
-  const [earnedReward, setEarnedReward] = useState<{
-    point: number;
-    exp: number;
-  } | null>(null);
+  /** 퀴즈 제출로 받은 보상 전체 (퀴즈 + 출석 + 미션, 보상 모달 배지와 분석 이벤트에 사용) */
+  const [earnedReward, setEarnedReward] = useState<LearningReward | null>(null);
+
+  /** 퀴즈 제출 응답의 다음 글 ID (레벨업 모달의 "다음 글 보기"에 사용, 없으면 null) */
+  const [nextContentId, setNextContentId] = useState<number | null>(null);
 
   // ──────────────────────────────────────────────
   // Hooks
@@ -182,8 +207,8 @@ const QuizScreen: React.FC = () => {
   const showRewardModal = useShowRewardModal();
   const showToastModal = useShowToastModal();
   const hideModal = useHideModal();
-  const { addPoints, setPoints } = usePointStore();
-  const { addExperience } = useExperienceStore();
+  const { setPoints } = usePointStore();
+  const { setExperience } = useExperienceStore();
   const setPendingLevelUp = useLevelUpStore(state => state.setPendingLevelUp);
   const pendingLevelUp = useLevelUpStore(state => state.pendingLevelUp);
   const clearPendingLevelUp = useLevelUpStore(
@@ -537,17 +562,14 @@ const QuizScreen: React.FC = () => {
    *   1. 선택지 유효성 검사
    *   2. 버튼 연타로 인한 중복 제출 방지
    *   3. 현재 사용자 정보 조회
-   *   4. 퀴즈 제출 시점에 완독 체크 API 호출
-   *   5. submitQuiz API 호출
-   *   6. 포인트 및 경험치 추가 (로컬 상태)
-   *   7. 레벨업 정보가 있으면 전역 store(levelUpStore)에 기록
-   *   8. 리워드 팝업 표시
-   *   9. 리워드 팝업 "확인" 클릭 → 정답 체크 화면으로 전환
+   *   4. submitQuiz API 호출
+   *   5. 서버 잔액(reward.totalPoint / totalExp)으로 로컬 포인트·경험치 동기화
+   *   6. 레벨업이면(reward.isLevelUp) 전역 store(levelUpStore)에 기록
+   *   7. 정답 체크 화면으로 전환 (보상 모달은 "완료" 버튼에서 표시)
    *
-   * 변경된 보상 처리 방식:
-   *   - ArticleDetailScreen에서는 퀴즈 화면 이동만 처리
-   *   - QuizScreen에서 퀴즈 제출 API가 성공했을 때 포인트/경험치를 지급
-   *   - 글 읽기 경험치(5xp)는 퀴즈 보상에 포함되지 않음 (글 상세 진입 시 별도 지급)
+   * 보상 처리 방식:
+   *   - 지급은 서버가 퀴즈 제출 시점에 모두 처리하고(퀴즈 + 출석 + 미션), 앱은 안내만 담당한다.
+   *   - 글 읽기 경험치는 퀴즈 보상에 포함되지 않음 (글 상세 진입 시 별도 지급)
    *
    * 에러 처리:
    *   - 완독 체크 API 호출에 실패해도 퀴즈 제출은 계속 진행
@@ -604,27 +626,16 @@ const QuizScreen: React.FC = () => {
       const response = await submitQuiz(userInfo.userId, submitRequest);
       console.log('[퀴즈 제출 API] 응답:', JSON.stringify(response, null, 2));
 
-      const { quizResultResponse, userLevelInformation } = response.data;
-
-      // 보상 필드 정규화
-      // TODO(API): 서버 응답 확인 필요 — 신규 reward와 기존 rewardResponse 중 실제로 내려오는
-      //            필드를 확인한 뒤, 사용하지 않는 쪽 분기를 제거할 것.
-      const rawReward = response.data.reward ?? response.data.rewardResponse;
-      const rewardResponse = rawReward
-        ? {
-            earnedPoint: rawReward.earnedPoint ?? 0,
-            earnedExp: rawReward.earnedExp ?? 0,
-          }
-        : undefined;
-      // 서버가 보상 반영 후 최종 잔액을 내려주는 경우에만 존재 (신규 reward 필드)
-      const rewardTotalPoint = response.data.reward?.totalPoint;
+      // reward: 이번 제출로 받은 보상 전체 (퀴즈 보상은 항상 지급되므로 null이 아님)
+      const { quizResultResponse, reward } = response.data;
 
       console.log('[퀴즈 제출 API] 데이터:', {
         isAnswerCorrect: quizResultResponse?.isAnswerCorrect,
         correctChoiceNo: quizResultResponse?.correctChoiceNo,
-        earnedPoint: rewardResponse?.earnedPoint,
-        earnedExp: rewardResponse?.earnedExp,
-        userLevelInformation,
+        earnedPoint: reward?.earnedPoint,
+        earnedExp: reward?.earnedExp,
+        details: reward?.details,
+        isLevelUp: reward?.isLevelUp,
       });
 
       // 퀴즈 결과 저장 (정답 체크 화면에서 정답 판단용)
@@ -635,47 +646,38 @@ const QuizScreen: React.FC = () => {
         });
       }
 
+      // 다음 글 ID 저장 (레벨업 모달의 "다음 글 보기"에 사용)
+      setNextContentId(response.data.nextContentId ?? null);
+
       // ──────────────────────────────────────────────
-      // Step 3: 퀴즈 제출 성공 시 포인트 및 경험치 지급
+      // Step 3: 서버가 지급한 보상을 로컬 상태에 반영
       // ──────────────────────────────────────────────
 
       /**
-       * submitQuiz API 응답으로 받은 보상을 로컬 상태에 반영한다.
-       *
-       * 주의:
-       *   - 경험치는 ArticleDetailScreen에서 지급하지 않는다.
-       *   - 퀴즈 제출 API가 성공했을 때만 지급한다.
+       * 지급은 서버가 이미 끝냈으므로, 로컬 포인트/경험치를 서버 잔액으로 맞추기만 한다.
+       * (획득량을 더하는 방식은 로컬 값이 서버와 어긋나 있으면 오차가 계속 남기 때문)
        */
-      if (rewardResponse) {
-        // 서버 최종 잔액이 있으면 그 값으로 맞추고, 없으면 획득량만큼 로컬에 더한다
-        if (typeof rewardTotalPoint === 'number') {
-          setPoints(rewardTotalPoint);
-        } else {
-          addPoints(rewardResponse.earnedPoint);
-        }
-        addExperience(rewardResponse.earnedExp);
+      if (reward) {
+        setPoints(reward.totalPoint);
+        setExperience(reward.totalExp);
 
-        // 캐릭터 탭 진입 전 미리 최신 정보를 백그라운드로 받아둠
-        // (퀴즈 보상은 submitQuiz API 응답 기반이라 서버에는 이미 반영된 상태지만,
-        //  캐릭터 탭 진입 시 체감 로딩을 줄이기 위해 동일하게 프리페치)
+        // 캐릭터 탭 / "받은 내역 확인하기" 화면 진입 시 체감 로딩을 줄이기 위해
+        // 최신 정보를 백그라운드로 미리 받아둠
         prefetchCharacterAfterReward();
-        // "받은 내역 확인하기" 화면도 같은 시점에 함께 프리페치
         prefetchPointHistoryAfterReward();
 
-        // 리워드 팝업 Mixpanel 이벤트용으로 보상 내역 저장
-        setEarnedReward({
-          point: rewardResponse.earnedPoint,
-          exp: rewardResponse.earnedExp,
-        });
+        // 보상 모달(배지·총 경험치)과 분석 이벤트에 사용하도록 보상 전체를 저장
+        setEarnedReward(reward);
       }
 
-      // 레벨업 정보가 있으면 전역 store에 기록해둔다.
-      // "완료" 버튼을 눌러 리워드 모달을 띄우는 시점(handleComplete)에
+      // 레벨업이면 전역 store에 기록해둔다.
+      // "완료" 버튼을 눌러 보상 모달을 띄우는 시점(handleComplete)에
       // 이 store를 확인해서 폭죽 UI 대신 레벨업 UI로 바꿔서 보여준다.
-      if (userLevelInformation) {
+      if (reward?.isLevelUp && reward.levelUp) {
         setPendingLevelUp({
-          levelCode: userLevelInformation.levelCode,
-          characterName: userLevelInformation.characterName,
+          levelCode: reward.levelUp.newLevel,
+          previousLevelCode: reward.levelUp.previousLevel,
+          characterName: reward.levelUp.characterName,
         });
       }
 
@@ -714,6 +716,7 @@ const QuizScreen: React.FC = () => {
       // (axios 인터셉터의 공통 오류 토스트는 모달이 하나만 표시되는 구조라 이 토스트로 대체됨)
       if (error?.response?.status === 409) {
         // TODO(API): 서버 응답 확인 필요 — 409 응답 바디의 message 필드 유무/문구를 확인할 것.
+        //            (학습 보상 응답 문서에는 409 응답 형식이 없음)
         // TODO(QA): Figma 퀴즈 재제출 안내 토스트 문구 확인 필요 (아래 기본 문구는 임시값)
         const serverMessage = error.response?.data?.message;
         showToastModal({
@@ -740,66 +743,81 @@ const QuizScreen: React.FC = () => {
    * "완료" 버튼 클릭 시 리워드 팝업을 표시한다.
    *
    * 처리 흐름:
-   *   1. 리워드 팝업 표시
-   *   2. "지금은 괜찮아요" 클릭 → 팝업 제거 후 원래 화면으로 이동
+   *   1. 보상 모달 표시
+   *      - 배지: reward.details 항목마다 하나 (퀴즈 / 데일리·위클리 출석 / 미션), 경험치만 표시
+   *      - 헤드라인: 이번 제출로 받은 총 경험치(reward.earnedExp)
+   *      - 레벨업이면 레벨업 UI + "다음 글 보기 / 지금은 괜찮아요"
+   *   2. "확인" 또는 "지금은 괜찮아요" 클릭 → 모달 제거 후 원래 화면으로 이동
    */
   const handleComplete = () => {
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
     }
 
-    const rewardProperties = {
-      article_id: articleId,
-      category: quizData?.quizCategory,
-      reward_type:
-        earnedReward && earnedReward.exp > 0 && earnedReward.point > 0
-          ? 'xp_point'
-          : earnedReward && earnedReward.exp > 0
-            ? 'xp'
-            : 'point',
-      reward_source: quizResult?.isAnswerCorrect
-        ? 'quiz_correct'
-        : 'quiz_wrong',
-      xp_amount: earnedReward?.exp ?? 0,
-      point_amount: earnedReward?.point ?? 0,
-      is_level_up: !!pendingLevelUp,
-      modal_variant: pendingLevelUp ? 'split' : 'compact',
-    };
-    logEvent('reward_popup_view', rewardProperties);
-    trackEvent('reward_popup_view', rewardProperties);
+    // 퀴즈 결과에 따른 보상 출처 (분석 이벤트용)
+    const quizRewardSource = quizResult?.isAnswerCorrect
+      ? 'quiz_correct'
+      : 'quiz_wrong';
 
-    // 아티클 "다 읽었어요" 보상 모달과 같은 공용 컴포넌트를 사용한다. 다만 퀴즈를
-    // 이미 풀고 난 직후라 "퀴즈 풀고 더 얻기" 보조 액션은 표시하지 않는다.
-    //
-    // 칩에 표시할 보상은 퀴즈 제출 API가 실제로 지급한 값(earnedReward)을 우선 사용한다.
+    // 보상 모달에 표시할 값은 퀴즈 제출 API가 실제로 지급한 값(earnedReward)을 우선 사용한다.
     // 서버 보상 값을 받지 못한 경우에만 config/rewards.ts 기준값(정답/오답)으로 대체한다.
-    // (기준값만 쓰면 서버 보상 정책이 바뀔 때 실제 지급액과 표시가 어긋나기 때문)
     const exp =
-      earnedReward?.exp ??
+      earnedReward?.earnedExp ??
       (quizResult?.isAnswerCorrect
         ? QUIZ_CORRECT_EXPERIENCE
         : QUIZ_INCORRECT_EXPERIENCE);
     const point =
-      earnedReward?.point ??
+      earnedReward?.earnedPoint ??
       (quizResult?.isAnswerCorrect ? QUIZ_CORRECT_POINT : QUIZ_INCORRECT_POINT);
+
+    // 배지 — 서버 보상 내역(details) 항목마다 하나씩, 경험치만 표시한다.
+    // 보상 내역을 받지 못한 경우에만 퀴즈 배지 하나로 대체한다.
+    const rewardChips = earnedReward
+      ? toRewardChips(earnedReward.details)
+      : [{ label: '퀴즈', value: exp, unit: 'XP' as const }];
 
     // 이번 제출로 레벨업이 발생했으면(levelUpStore에 기록돼있으면) 폭죽 UI 대신
     // 레벨업 UI(캐릭터 이미지 + "축하해요! 레벨 업!")로 바꿔서 보여준다.
-    // 리워드 칩/버튼 구성은 레벨업 여부와 무관하게 동일하게 유지한다.
+    // 한 번에 두 단계 이상 오를 수 있으므로 새 레벨(levelCode) 기준으로 보여준다.
     const isLevelUp = !!pendingLevelUp;
-    const levelUpMatch = pendingLevelUp?.levelCode?.match(/LEVEL_(\d+)/);
-    const newLevelId = levelUpMatch ? parseInt(levelUpMatch[1], 10) : null;
+    const newLevelId = pendingLevelUp
+      ? parseLevelNumber(pendingLevelUp.levelCode)
+      : null;
     const newLevelData = newLevelId
       ? levelList.find(level => level.id === newLevelId)
       : undefined;
 
+    // 다음 글이 없으면(null) 레벨업 모달을 "다음 글 없음" 구성으로 보여준다.
+    // (글 상세 완독 모달과 같은 "추천 글을 다 읽었어요!" 안내 + 버튼 영역)
+    const hasNoNextArticle = nextContentId === null;
+
+    const rewardProperties = {
+      article_id: articleId,
+      category: quizData?.quizCategory,
+      reward_type: exp > 0 && point > 0 ? 'xp_point' : exp > 0 ? 'xp' : 'point',
+      reward_source: quizRewardSource,
+      xp_amount: exp,
+      point_amount: point,
+      is_level_up: isLevelUp,
+      modal_variant: isLevelUp ? 'split' : 'compact',
+    };
+    logEvent('reward_popup_view', rewardProperties);
+    trackEvent('reward_popup_view', rewardProperties);
+
+    // 출석·미션 보상이 함께 지급됐으면 보상 출처별 이벤트를 추가로 남긴다 (모달은 하나로 표시)
+    getExtraRewardEventProperties(earnedReward?.details).forEach(extra => {
+      const extraProperties = { ...rewardProperties, ...extra };
+      logEvent('reward_popup_view', extraProperties);
+      trackEvent('reward_popup_view', extraProperties);
+    });
+
     if (isLevelUp) {
       const levelProperties = {
-        level_before: null,
+        level_before: pendingLevelUp?.previousLevelCode
+          ? parseLevelNumber(pendingLevelUp.previousLevelCode)
+          : null,
         level_after: newLevelId,
-        reward_source: quizResult?.isAnswerCorrect
-          ? 'quiz_correct'
-          : 'quiz_wrong',
+        reward_source: quizRewardSource,
         level_result_source: 'server',
       };
       logEvent('level_up_popup_view', levelProperties);
@@ -811,9 +829,7 @@ const QuizScreen: React.FC = () => {
     ) => {
       const actionProperties = {
         article_id: articleId,
-        reward_source: quizResult?.isAnswerCorrect
-          ? 'quiz_correct'
-          : 'quiz_wrong',
+        reward_source: quizRewardSource,
         action,
         is_level_up: isLevelUp,
       };
@@ -849,9 +865,17 @@ const QuizScreen: React.FC = () => {
           </Text>
         </>
       ) : (
-        <Text style={styles.rewardModalDescriptionText}>
-          포인트 &amp; 경험치 획득!
-        </Text>
+        <>
+          <Text
+            style={[styles.rewardModalXpText, { color: COLORS.puple.main }]}
+          >
+            + {exp} XP
+          </Text>
+          <Spacer num={8} />
+          <Text style={styles.rewardModalDescriptionText}>
+            경험치를 획득했어요!
+          </Text>
+        </>
       ),
       // 레벨업 모달은 상단 블록이 "축하해요! 레벨 업!" 문구로 채워지면서
       // 일반 모달의 "+ XP" 문구가 밀려나므로, 같은 문구를 리워드 칩 "위"
@@ -859,46 +883,43 @@ const QuizScreen: React.FC = () => {
       bottomTopContent: isLevelUp ? (
         <Text style={styles.levelUpXpText}>+ {exp} XP</Text>
       ) : undefined,
-      rewards: isLevelUp
-        ? [
-            { label: '퀴즈', value: exp, unit: 'XP' },
-            { label: '포인트', value: point, unit: 'P', tone: 'point' },
-          ]
-        : [
-            {
-              label: '경험치',
-              value: exp,
-              unit: 'XP',
-              tone: 'experience',
-            },
-            { label: '포인트', value: point, unit: 'P', tone: 'point' },
-          ],
+      rewards: rewardChips,
+      // 레벨업 + 다음 글 없음: 버튼 위에 "추천 글을 다 읽었어요!" 안내를 표시한다.
+      // (글 상세와 달리 퀴즈는 이미 풀었으므로 "퀴즈 풀고 더 얻기" 대신 "확인" 버튼을 둔다)
+      actionsTopContent:
+        isLevelUp && hasNoNextArticle ? (
+          <Text style={styles.noNextArticleText}>추천 글을 다 읽었어요!</Text>
+        ) : undefined,
+      // 레벨업 + 다음 글 있음: "다음 글 보기"로 다음 글 화면으로 교체 이동
+      // 그 외(일반 보상 / 다음 글 없음): "확인"으로 원래 화면에 돌아간다
       primaryAction: {
-        title: isLevelUp ? '다음 글 보기' : '확인',
+        title: isLevelUp && !hasNoNextArticle ? '다음 글 보기' : '확인',
         onPress: () => {
-          trackRewardAction(isLevelUp ? 'next_article' : 'confirm');
           hideModal();
-          if (isLevelUp) {
-            Linking.openURL('https://www.naver.com');
+          if (isLevelUp && nextContentId !== null) {
+            trackRewardAction('next_article');
+            openNextArticle(nextContentId);
             return;
           }
+          trackRewardAction('confirm');
           navigation.dispatch(
             createQuizCompleteNavigation(returnTo, articleId),
           );
         },
       },
-      dismissAction: isLevelUp
-        ? {
-            title: '지금은 괜찮아요',
-            onPress: () => {
-              trackRewardAction('dismiss');
-              hideModal();
-              navigation.dispatch(
-                createQuizCompleteNavigation(returnTo, articleId),
-              );
-            },
-          }
-        : undefined,
+      dismissAction:
+        isLevelUp && !hasNoNextArticle
+          ? {
+              title: '지금은 괜찮아요',
+              onPress: () => {
+                trackRewardAction('dismiss');
+                hideModal();
+                navigation.dispatch(
+                  createQuizCompleteNavigation(returnTo, articleId),
+                );
+              },
+            }
+          : undefined,
     });
 
     // 레벨업 UI로 소비했으면 store를 비워 다음 진입 때 재노출되지 않게 한다.
@@ -1273,6 +1294,12 @@ const styles = StyleSheet.create({
   levelUpTitleText: {
     ...Heading_24EB_Round,
     color: COLORS.black,
+    textAlign: 'center',
+  },
+  // 다음 글이 없을 때 버튼 위에 표시하는 안내 문구 (ArticleDetailScreen과 동일한 값)
+  noNextArticleText: {
+    ...Body_16M,
+    color: COLORS.gray700,
     textAlign: 'center',
   },
   levelUpXpText: {
