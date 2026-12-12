@@ -52,12 +52,20 @@ export const ExperienceModalContent: React.FC<{
   weekly?: boolean;
   /** 글 읽기 보상 팝업 여부 (경험치만 지급, 포인트 없음) */
   articleRead?: boolean;
+  /**
+   * 서버가 실제로 지급한 경험치
+   *
+   * 값이 있으면 위 플래그로 고르는 기준값(config/rewards) 대신 이 값을 표시한다.
+   * (예: 글 읽기 + 미션 보상이 함께 지급돼 기준값과 다른 경우)
+   */
+  experience?: number;
 }> = ({
   point = false,
   correct = false,
   daily = false,
   weekly = false,
   articleRead = false,
+  experience,
 }) => {
   const getPointText = weekly
     ? DAILY_ATTENDANCE_POINT + WEEKLY_ATTENDANCE_POINT
@@ -66,15 +74,18 @@ export const ExperienceModalContent: React.FC<{
       : correct
         ? QUIZ_CORRECT_POINT
         : QUIZ_INCORRECT_POINT;
-  const getExperienceText = articleRead
-    ? ARTICLE_READ_EXPERIENCE
-    : weekly
-      ? DAILY_ATTENDANCE_EXPERIENCE + WEEKLY_ATTENDANCE_EXPERIENCE
-      : daily
-        ? DAILY_ATTENDANCE_EXPERIENCE
-        : correct
-          ? QUIZ_CORRECT_EXPERIENCE
-          : QUIZ_INCORRECT_EXPERIENCE;
+  // 서버 지급값이 있으면 우선 사용하고, 없으면 상황별 기준값으로 대체
+  const getExperienceText =
+    experience ??
+    (articleRead
+      ? ARTICLE_READ_EXPERIENCE
+      : weekly
+        ? DAILY_ATTENDANCE_EXPERIENCE + WEEKLY_ATTENDANCE_EXPERIENCE
+        : daily
+          ? DAILY_ATTENDANCE_EXPERIENCE
+          : correct
+            ? QUIZ_CORRECT_EXPERIENCE
+            : QUIZ_INCORRECT_EXPERIENCE);
 
   return (
     <View style={styles.modalContent}>
