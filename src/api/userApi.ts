@@ -133,6 +133,9 @@ export interface DifficultyInfoResponse {
 
 /**
  * 읽은 글 상세 정보 - Content 타입 (missionApi의 ContentDetail 재사용)
+ *
+ * 글 읽기 응답과 같은 구조라 출처(source)와 다음 글 ID(nextContentId)도 함께 내려옴.
+ * 이미 읽은 글이므로 reward는 항상 null.
  */
 export type ReadContentDetailContent = ContentDetail;
 
