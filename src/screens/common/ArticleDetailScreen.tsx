@@ -87,6 +87,10 @@ import { useOnboardingStore } from '../../store/onboardingStore';
 import { LevelCategoryNames } from '../../types/interests';
 import { useExperienceStore } from '../../store/experienceStore';
 import { usePointStore } from '../../store/pointStore';
+import {
+  AD_REWARD_POINTS,
+  ARTICLE_READ_POINT_COST,
+} from '../../config/rewards';
 import { ExperienceModalContent } from '../../components/ArticlePointModalContent';
 import { Modal_IMG } from '../../icons';
 import { prefetchCharacterAfterReward } from '../../hooks/useCharacter';
@@ -405,15 +409,15 @@ const ArticleDetailScreen = () => {
    *   - 포인트 차감 안내 표시
    *
    * 포인트 수치는 해제 API 응답값(usedPoint/earnedPoint)을 사용하고,
-   * 값이 없으면(구버전 응답 등) 기존 기본 문구 수치로 대체한다.
+   * 값이 없으면(구버전 응답 등) config/rewards.ts 기준값(열람 비용 / 광고 보상)으로 대체한다.
    */
   useEffect(() => {
     let message = '';
 
     switch (openType) {
       case 'ad': {
-        const earned = earnedPoint ?? 60;
-        const used = usedPoint ?? 30;
+        const earned = earnedPoint ?? AD_REWARD_POINTS;
+        const used = usedPoint ?? ARTICLE_READ_POINT_COST;
         // 이미 해제된 글이라 차감이 없었으면(usedPoint 0) 사용 안내는 생략
         message =
           used > 0
@@ -423,7 +427,7 @@ const ArticleDetailScreen = () => {
       }
 
       case 'point':
-        message = `${usedPoint ?? 30}P를 사용해 글을 열었어요`;
+        message = `${usedPoint ?? ARTICLE_READ_POINT_COST}P를 사용해 글을 열었어요`;
         break;
 
       case 'free':
