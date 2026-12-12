@@ -60,3 +60,43 @@ export const toRewardChips = (
       value: detail.exp,
       unit: 'XP' as const,
     }));
+
+/**
+ * 보상 항목 type → 분석 이벤트 reward_source 매핑 (출석·미션 보상만)
+ *
+ * 보상 모달은 하나로 보여주지만, 분석 이벤트(reward_popup_view)는 보상 출처별로 따로 남기기 위해 사용한다.
+ * 글 읽기/퀴즈 보상은 각 화면이 기본 이벤트의 reward_source(article_read, quiz_correct 등)로 기록하므로 제외한다.
+ */
+const EXTRA_REWARD_SOURCES: Partial<Record<RewardDetailType, string>> = {
+  ATTENDANCE_COMPLETED_TODAY: 'daily_attendance',
+  ATTENDANCE_COMPLETED_THIS_WEEK: 'weekly_attendance',
+  MISSION_ACCOMPLISHED_TODAY: 'mission_complete',
+  MISSION_ALL_ACCOMPLISHED_TODAY: 'all_mission_complete',
+};
+
+/**
+ * 출석·미션 보상 항목을 분석 이벤트용 속성 목록으로 변환한다.
+ *
+ * @param details 서버 reward.details
+ * @returns       [{ reward_source, xp_amount, point_amount }] (출석·미션 항목이 없으면 빈 배열)
+ *
+ * @example
+ * getExtraRewardEventProperties(reward.details).forEach(properties => {
+ *   logEvent('reward_popup_view', { ...baseProperties, ...properties });
+ * });
+ */
+export const getExtraRewardEventProperties = (
+  details: RewardDetail[] | null | undefined,
+): { reward_source: string; xp_amount: number; point_amount: number }[] =>
+  (details ?? []).flatMap(detail => {
+    const rewardSource = EXTRA_REWARD_SOURCES[detail.type];
+    return rewardSource
+      ? [
+          {
+            reward_source: rewardSource,
+            xp_amount: detail.exp,
+            point_amount: detail.point,
+          },
+        ]
+      : [];
+  });
