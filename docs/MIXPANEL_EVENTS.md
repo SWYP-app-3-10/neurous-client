@@ -15,7 +15,6 @@
 
 ```text
 article_start
-  -> original_article_click (선택)
   -> article_read_complete
   -> reward_popup_view
   -> reward_popup_action(next_article | start_quiz | dismiss)
@@ -37,7 +36,7 @@ article_start
 | 이벤트                       | 발생 시점                           | 주요 property                                                                   |
 | ---------------------------- | ----------------------------------- | ------------------------------------------------------------------------------- |
 | `article_start`              | 새 글/읽은 글 상세 데이터 로딩 완료 | `article_id`, `category`, `difficulty`, `entry_source`                          |
-| `original_article_click`     | 원문 확인하기 클릭                  | `article_id`, `category`, `entry_source`, `link_status`                         |
+| `original_article_click`     | (현재 발생 지점 없음) 원문 확인하기 클릭 | 2026-12 글 상세의 원문 확인하기 버튼 삭제로 더 이상 전송되지 않음               |
 | `article_read_complete`      | 다 읽었어요 클릭                    | `article_id`, `category`, `entry_source`                                        |
 | `quiz_start`                 | 글 상세의 퀴즈 시작 액션 클릭       | `article_id`, `entry_source`                                                    |
 | `quiz_enter`                 | 퀴즈 데이터 로딩 및 화면 진입 완료  | `article_id`, `category`, `difficulty`, `entry_source`                          |
@@ -47,7 +46,9 @@ article_start
 | `difficulty_feedback_view`   | 하루 1회 난이도 평가 모달 노출      | `article_id`                                                                    |
 | `difficulty_feedback_submit` | 난이도 평가 API 성공                | `article_id`, `difficulty`                                                      |
 
-`entry_source`는 글 진입에서는 `home`, `explore`, `search`, `my_page`, 퀴즈에서는 `article_detail`, `read_article_detail`을 사용합니다. 현재 `original_article_click.link_status`는 실제 원문 URL이 연결되기 전까지 `placeholder`입니다.
+`entry_source`는 글 진입에서는 `home`, `explore`, `search`, `my_page`, 퀴즈에서는 `article_detail`, `read_article_detail`을 사용합니다.
+
+글 상세의 "원문 기사 확인하기" 버튼은 2026-12에 삭제되고, 그 자리에 출처(언론사명) 표기가 들어갔습니다. `original_article_click` 이벤트 이름은 원문 링크가 다시 생길 때를 위해 `MixpanelEventName` 타입에만 남겨두었습니다.
 
 ### 보상·레벨업·미션
 
@@ -120,7 +121,7 @@ article_start
 | 영역                             | 파일                                                                                              |
 | -------------------------------- | ------------------------------------------------------------------------------------------------- |
 | 초기화·사용자 식별·공통 property | `src/services/mixpanelService.ts`, `App.tsx`, `src/services/authService.ts`                       |
-| 글·완독·원문·보상                | `src/screens/common/ArticleDetailScreen.tsx`                                                      |
+| 글·완독·보상                     | `src/screens/common/ArticleDetailScreen.tsx`                                                      |
 | 읽은 글 퀴즈 진입                | `src/screens/common/ReadArticleDetailScreen.tsx`                                                  |
 | 퀴즈·난이도 평가·퀴즈 보상       | `src/screens/common/QuizScreen.tsx`                                                               |
 | 출석·미션 보상 이벤트 속성 변환  | `src/utils/rewardDetails.ts` (`getExtraRewardEventProperties`)                                    |
