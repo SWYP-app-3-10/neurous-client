@@ -7,10 +7,9 @@
  * 주요 기능:
  *   1. 글 내용 표시 (API로 조회)
  *   2. 광고를 통해 열린 글인 경우 토스트 메시지 표시
- *   3. 원문 기사 확인하기 버튼 (현재는 테스트로 네이버에 연결, 추후 실제 원문 URL로 교체)
- *   4. 출처(언론사명) 표시 (서버가 source를 내려준 경우에만)
- *   5. "다 읽었어요" 버튼 → 글 읽기 보상 안내 + 다음 행동 선택 모달 표시
- *   6. "다음 글 보기" → 서버가 정해준 다음 글(nextContentId)로 현재 화면을 교체하며 이동
+ *   3. 본문 아래 출처(언론사명) 표시 (서버가 source를 내려준 경우에만)
+ *   4. "다 읽었어요" 버튼 → 글 읽기 보상 안내 + 다음 행동 선택 모달 표시
+ *   5. "다음 글 보기" → 서버가 정해준 다음 글(nextContentId)로 현재 화면을 교체하며 이동
  *
  * 보상 처리 방식:
  *   - 글 읽기 보상은 서버가 "글 상세 진입 시점"(fetchContentDetail)에 지급한다.
@@ -41,7 +40,6 @@ import {
   StyleSheet,
   ScrollView,
   ActivityIndicator,
-  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -50,7 +48,7 @@ import {
   useFocusEffect,
   RouteProp,
 } from '@react-navigation/native';
-import { COLORS, scaleWidth, BORDER_RADIUS } from '../../styles/global';
+import { COLORS, scaleWidth } from '../../styles/global';
 import {
   Body_16M,
   Heading_20EB_Round,
@@ -449,24 +447,6 @@ const ArticleDetailScreen = () => {
   // ──────────────────────────────────────────────
 
   /**
-   * "원문 기사 확인하기" 버튼을 눌렀을 때 실행된다.
-   *
-   * 백엔드가 아직 원문 URL 필드를 내려주지 않아서, 우선 네이버로 테스트 연결해두고
-   * 실제 URL 필드가 추가되면 그 값으로 교체한다.
-   */
-  const handlePressOriginalArticleButton = () => {
-    const properties = {
-      article_id: articleId,
-      category: contentDetail?.categoryName ?? null,
-      entry_source: entrySource ?? null,
-      link_status: 'placeholder',
-    };
-    logEvent('original_article_click', properties);
-    trackEvent('original_article_click', properties);
-    Linking.openURL('https://www.naver.com');
-  };
-
-  /**
    * "다 읽었어요" 버튼을 눌렀을 때 실행된다.
    *
    * 처리 흐름:
@@ -723,18 +703,7 @@ const ArticleDetailScreen = () => {
         {/* 글 본문 */}
         <ArticleContent content={contentDetail} showReconstructedBanner />
 
-        <Spacer num={24} />
-
-        {/* 원문 기사 확인하기 — 우선 네이버로 테스트 연결, 추후 실제 원문 URL로 교체 */}
-        <Button
-          title="원문 기사 확인하기"
-          onPress={handlePressOriginalArticleButton}
-          variant="ghost"
-          style={styles.originalArticleButton}
-          textStyle={Body_16M}
-        />
-
-        {/* 출처 (언론사명) — 서버가 출처를 내려준 경우에만 표시 (Figma: 버튼 아래 32 간격) */}
+        {/* 출처 (언론사명) — 서버가 출처를 내려준 경우에만 표시 (Figma: 본문 아래 32 간격) */}
         {contentDetail.source ? (
           <>
             <Spacer num={32} />
@@ -792,18 +761,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: scaleWidth(20),
-  },
-
-  /* 원문 기사 확인하기 버튼
-   * height ->'auto'로 무효화해서 padding 값에 따라 실제 높이가 결정되도록 함.
-   */
-  originalArticleButton: {
-    alignSelf: 'center',
-    height: 'auto',
-    paddingHorizontal: scaleWidth(24),
-    paddingVertical: scaleWidth(12),
-    borderRadius: BORDER_RADIUS[12],
-    backgroundColor: COLORS.puple[3],
   },
 
   /** 하단 "다 읽었어요" 버튼 영역 — Safe Area를 제외한 Figma 상하 여백 */
