@@ -31,10 +31,9 @@
 | `useNotificationSSE.ts` | SSE 실시간 알림 구독 |
 | `useNotificationPermission.ts` | 알림 권한 요청 (iOS) |
 | `useTrackingPermission.ts` | ATT 추적 권한 요청 (iOS) |
-| `useArticleNavigation.ts` | 아티클 화면 전환 로직 |
+| `useArticleNavigation.ts` | 아티클 화면 전환 로직 (접근 권한·포인트/광고 해제, `replaceCurrent`로 "다음 글 보기" 화면 교체 이동) |
 | `useQuizButton.ts` | 퀴즈 버튼 상태 관리 |
 | `useScrollToQuiz.ts` | 퀴즈 위치로 스크롤 |
-| `useAttendanceReward.tsx` | 서버 출석 보상(탐색 응답 `attendanceReward`) 안내 — 잔액 동기화, 중복 표시 방지, 출석/레벨업 모달 |
 
 ---
 
@@ -78,12 +77,12 @@ const { data: me } = useCharacterMe();
 
 ### prefetchCharacterAfterReward() — 보상 발생 시 미리 받아두기
 
-> 포인트/경험치가 지급되는 순간(일일 출석 체크, 글 읽기 보상, 퀴즈 보상)마다 호출해서,
+> 포인트/경험치가 지급되는 순간(글 읽기 보상, 퀴즈·출석·미션 보상)마다 호출해서,
 > 유저가 캐릭터 탭에 들어가기 전에 미리 최신 데이터를 캐시에 채워두는 함수예요.
 
 ```ts
 // 사용 예시 (보상 지급 직후)
-addExperience(ARTICLE_READ_EXPERIENCE);
+setExperience(reward.totalExp); // 서버 잔액으로 로컬 상태 동기화
 prefetchCharacterAfterReward();
 ```
 

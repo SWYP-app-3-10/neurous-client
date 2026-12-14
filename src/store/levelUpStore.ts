@@ -6,16 +6,17 @@
  * 레벨업이면 폭죽 UI 대신 레벨업 UI (캐릭터 이미지 + "축하해요! 레벨 업!")로 바꿔서 보여준다.
  * 리워드 칩/버튼 구성과 동작은 레벨업 여부와 무관하게 그대로 유지된다.
  *
- * 지금은 퀴즈 제출(submitQuiz) 응답만 레벨업 정보(userLevelInformation)를 내려주지만,
- * 출석/완독 API도 같은 정보를 내려주기 시작하면 그 화면들도 이 store를 그대로 재사용하면 된다.
- * — 레벨업 감지/소비 로직을 화면마다 새로 만들 필요가 없다.
+ * 퀴즈 제출(submitQuiz) 응답의 reward.levelUp을 기록하는 데 사용한다.
+ * (글 읽기 레벨업은 글 상세 화면이 응답을 받아 같은 화면 모달에서 바로 보여주므로 이 store를 거치지 않는다)
  */
 import { create } from 'zustand';
 
 /** 레벨업 발생 시 모달에 필요한 최소 정보 */
 export interface PendingLevelUpInfo {
-  /** 레벨 코드 (예: "LEVEL_3") — 숫자만 추출해 로컬 levelList 조회에 사용 */
+  /** 새 레벨 코드 (예: "LEVEL_3") — 숫자만 추출해 로컬 levelList 조회에 사용 */
   levelCode: string;
+  /** 이전 레벨 코드 (예: "LEVEL_2") — 분석 이벤트의 level_before에 사용 (두 단계 이상 오를 수 있음) */
+  previousLevelCode?: string;
   /** 새 레벨 캐릭터 이름 (서버 표기 — 로컬 levelList 조회 실패 시 폴백용) */
   characterName: string;
 }

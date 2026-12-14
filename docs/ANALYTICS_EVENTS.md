@@ -34,11 +34,12 @@
 | 이벤트                                                 | 설명                                     | 주요 property                                                                       | 파일 경로                                                |
 | ------------------------------------------------------ | ---------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------- |
 | `article_start`                                        | 콘텐츠 상세 페이지 진입                  | `article_id`, `category`, `difficulty`, `entry_source`(home/explore/search/my_page) | `ArticleDetailScreen.tsx`, `ReadArticleDetailScreen.tsx` |
-| `original_article_click` / `article_read_complete`     | 원문 확인 / 다 읽었어요                  | `article_id`, `category`, `entry_source`                                            | `ArticleDetailScreen.tsx`                                |
+| `article_read_complete`                                | 다 읽었어요                              | `article_id`, `category`, `entry_source`                                            | `ArticleDetailScreen.tsx`                                |
+| `original_article_click`                               | (현재 발생 지점 없음) 원문 확인          | 원문 확인하기 버튼 삭제(2026-12)로 더 이상 전송되지 않음                            | -                                                        |
 | `quiz_start` / `quiz_enter`                            | 퀴즈 시작 버튼 / 퀴즈 화면 진입          | `article_id`, `entry_source`                                                        | 글 상세 화면, `QuizScreen.tsx`                           |
 | `quiz_choice_select` / `quiz_submit` / `quiz_complete` | 선택지 클릭 / 다음 버튼 제출 / 결과 확정 | `article_id`, `quiz_id`, `choice_position`, `is_correct`                            | `QuizScreen.tsx`                                         |
-| `reward_popup_view` / `reward_popup_action`            | 보상 팝업 노출 / 다음 글·퀴즈·확인·닫기  | `reward_source`, `action`, `is_level_up`                                            | 글 상세, 퀴즈, `useAttendanceReward.tsx`(출석)           |
-| `level_up_popup_view` / `level_up_popup_confirm`       | 레벨업 팝업 노출/확인                    | `level_before`, `level_after`, `level_result_source`                                | 글 상세, 퀴즈, `useAttendanceReward.tsx`(출석)           |
+| `reward_popup_view` / `reward_popup_action`            | 보상 팝업 노출 / 다음 글·퀴즈·확인·닫기  | `reward_source`, `action`, `is_level_up`                                            | `ArticleDetailScreen.tsx`, `QuizScreen.tsx`              |
+| `level_up_popup_view`                                  | 레벨업 팝업 노출                         | `level_before`, `level_after`, `level_result_source`(server)                        | `ArticleDetailScreen.tsx`, `QuizScreen.tsx`              |
 | `character_growth_view`                                | '나의 레벨' 화면 진입                    | `character_level`                                                                   | `CharacterScreen.tsx`                                    |
 | `growth_guide_view`                                    | 성장 가이드 화면 진입                    | `tab`(level/xp_point)                                                               | `CriteriaCheckScreen.tsx`                                |
 | `interest_selected`                                    | 관심분야 선택(최초/변경 동일)            | `interests`                                                                         | `InterestsScreen.tsx`                                    |
@@ -61,14 +62,19 @@
 
 ### reward_source 값
 
-| 값                            | 의미                                                                                   | 구현 여부                                                 |
-| ----------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `quiz_correct` / `quiz_wrong` | 퀴즈 정답/오답 보상                                                                    | ✅                                                        |
-| `daily_attendance`            | 데일리 출석 보상 (서버가 탐색 진입 시 지급, `attendanceReward` 기준)                   | ✅                                                        |
-| `weekly_attendance`           | 위클리 출석 보상 (일요일 + 나의 레벨 화면 주간 출석표 기준 월~토 전부 출석 시)         | ✅ (팝업은 데일리와 합산 노출, 이벤트는 별도 전송. 수치는 기준값) |
-| `ad_reward`                   | 광고 시청 보상                                                                         | ✅ (`ad_watch_complete`로 별도 추적, 해제 API 응답 후 전송) |
-| `mission_complete`            | 미션 완료 보상                                                                         | ✅                                                        |
-| `article_read`                | 글 읽기 자체에 대한 보상 (경험치만, 서버가 글 상세 첫 진입 시 지급)                    | ✅ (`ArticleDetailScreen.tsx`, 다시 읽는 글은 `xp_amount` 0) |
+보상 모달은 한 번에 하나만 띄우지만, `reward_popup_view`는 **보상 출처별로** 남깁니다. 기본 이벤트 1건(글 읽기 또는 퀴즈)에 더해, 응답의 `reward.details`에 출석·미션 항목이 있으면 같은 속성에 `reward_source`/`xp_amount`/`point_amount`만 바꾼 이벤트를 항목마다 추가로 전송합니다(`getExtraRewardEventProperties`, `src/utils/rewardDetails.ts`).
+
+| 값                            | 의미                                                                                   | 전송 시점                                                   |
+| ----------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `quiz_correct` / `quiz_wrong` | 퀴즈 정답/오답 보상 (기본 이벤트, 수치는 이번 제출의 합계 `earnedExp`/`earnedPoint`)   | 퀴즈 보상 모달                                              |
+| `article_read`                | 글 읽기 보상 (기본 이벤트, 수치는 이번 요청의 합계, 이미 다 읽은 글은 `xp_amount` 0)   | 글 상세 "다 읽었어요" 모달 / 이탈 팝업                      |
+| `daily_attendance`            | 데일리 출석 보상 (`ATTENDANCE_COMPLETED_TODAY`)                                        | 퀴즈 보상 모달 (추가 이벤트)                                |
+| `weekly_attendance`           | 위클리 출석 보상 (`ATTENDANCE_COMPLETED_THIS_WEEK`, 월~일 모두 출석한 일요일)          | 퀴즈 보상 모달 (추가 이벤트)                                |
+| `mission_complete`            | 오늘의 미션 하나 달성 보상 (`MISSION_ACCOMPLISHED_TODAY`)                              | 글 상세 / 퀴즈 보상 모달 (추가 이벤트)                      |
+| `all_mission_complete`        | 오늘의 미션 전부 달성 보상 (`MISSION_ALL_ACCOMPLISHED_TODAY`)                          | 글 상세 / 퀴즈 보상 모달 (추가 이벤트)                      |
+| `ad_reward`                   | 광고 시청 보상                                                                         | `ad_watch_complete`로 별도 추적 (해제 API 응답 후 전송)     |
+
+> 2026-12 변경: 탐색 진입 시 출석 팝업(`useAttendanceReward`)이 삭제되면서, 출석 이벤트는 퀴즈 보상 모달에서 서버 응답 기준으로 전송합니다. `reward_popup_action`의 `includes_weekly_reward` 속성은 더 이상 보내지 않습니다. `level_result_source`는 모든 경로에서 `server`이며, 클라이언트 추정(`client_estimate`) 값은 더 이상 발생하지 않습니다.
 
 ### 참고
 

@@ -123,14 +123,21 @@ API 모듈은 HTTP 요청과 응답 반환만 담당합니다. 하루 1회 제�
 
 ---
 
-### 보상 응답 공통 타입 (`missionApi.ts`)
+### 보상 응답 타입 (`missionApi.ts`)
 
-보상이 지급되는 응답(글 상세, 퀴즈 제출, 콘텐츠 해제, 탐색 출석)은 공통 타입 `EarnedReward`를 사용합니다. 이번에 지급된 보상이 없으면(이미 받은 보상 등) 서버는 `null`을 내려줍니다.
+글 읽기(`fetchContentDetail`)와 퀴즈 제출(`submitQuiz`) 응답은 학습 보상 타입 `LearningReward`를 사용합니다. 보상 내역·레벨업·미션·출석 결과가 한 객체에 담깁니다. 글 읽기는 이미 다 읽은 글이면 `reward`가 `null`이고, 퀴즈 제출은 항상 값이 있습니다.
 
 | 타입 | 필드 | 사용 위치 |
 | --- | --- | --- |
-| `EarnedReward` | `earnedPoint?`, `earnedExp?`, `totalPoint?` | `ContentDetail.reward`, `SubmitQuizData.reward`, `PurchaseResult.reward`, `ExploreResponse.attendanceReward` |
+| `LearningReward` | `earnedPoint`, `earnedExp`, `details`, `totalPoint`, `totalExp`, `currentLevel`, `isLevelUp`, `levelUp`, `isMissionCompleted`, `isAllMissionCompleted`, `isDailyAttendance`, `isWeeklyAttendance` | `ContentDetail.reward`, `SubmitQuizData.reward` |
+| `RewardDetail` | `type`(`RewardDetailType`), `message`, `point`, `exp` | `LearningReward.details` — 보상 모달 배지 하나 = 항목 하나 |
+| `LevelUpResult` | `previousLevel`, `newLevel`, `characterName`, `profileUrl`, `characterVideoUrl` | `LearningReward.levelUp` (레벨업 없으면 `null`) |
+| `EarnedReward` | `earnedPoint?`, `earnedExp?`, `totalPoint?` | `PurchaseResult.reward` (광고 해제 보상) |
 | `PurchaseResult` | `purchaseStatus`(`PURCHASED`/`ALREADY_OWNED`), `usedPoint`, `totalPoint`, `reward` | `purchaseContentWithPoint`, `purchaseContentWithAd` 응답 |
+
+- 글 상세(`ContentDetail`)에는 `source`(출처 언론사명)와 `nextContentId`(다음 글 ID)도 함께 옵니다. 둘 다 없으면 `null`입니다.
+- 탐색 응답(`ExploreResponse`)의 `attendanceReward`는 삭제됐습니다. 출석 보상은 퀴즈 제출 응답의 `reward`로 옵니다.
+- `details` → 보상 모달 배지 변환은 `src/utils/rewardDetails.ts`의 `toRewardChips`를 사용합니다.
 
 응답 필드 중 실제 서버 응답으로 확인하지 못한 부분은 코드에 `TODO(API)` 주석으로 표시했습니다. 전체 흐름은 `docs/POINT_FLOW.md` 참고.
 

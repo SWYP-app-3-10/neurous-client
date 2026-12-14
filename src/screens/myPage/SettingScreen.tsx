@@ -62,6 +62,69 @@ import { fetchCharacterData } from '../../api/characterApi';
 import { levelList } from '../character/criteria/level/levelData';
 // 경험치(완독 보상) 모달 미리보기용 폭죽 이미지 — 글 상세 "다 읽었어요" 모달과 동일
 import { Modal_IMG } from '../../icons';
+import type { RewardDetail } from '../../api/missionApi';
+import { toRewardChips } from '../../utils/rewardDetails';
+import {
+  ARTICLE_READ_EXPERIENCE,
+  DAILY_ATTENDANCE_EXPERIENCE,
+  DAILY_ATTENDANCE_POINT,
+  MISSION_EXPERIENCE,
+  MISSION_POINT,
+  QUIZ_CORRECT_EXPERIENCE,
+  QUIZ_CORRECT_POINT,
+} from '../../config/rewards';
+
+// ──────────────────────────────────────────────
+// DEV 모달 미리보기용 예시 보상 내역
+// ──────────────────────────────────────────────
+
+/**
+ * 레벨업 모달 미리보기용 예시 보상 내역 (퀴즈 제출 응답 형식)
+ * 퀴즈 정답 + 데일리 출석 + 미션 달성이 함께 지급된 상황을 가정한다.
+ */
+const PREVIEW_QUIZ_REWARD_DETAILS: RewardDetail[] = [
+  {
+    type: 'QUIZ_ANSWERS',
+    message: '퀴즈를 맞혔어요',
+    point: QUIZ_CORRECT_POINT,
+    exp: QUIZ_CORRECT_EXPERIENCE,
+  },
+  {
+    type: 'ATTENDANCE_COMPLETED_TODAY',
+    message: '오늘 출석을 완료했어요',
+    point: DAILY_ATTENDANCE_POINT,
+    exp: DAILY_ATTENDANCE_EXPERIENCE,
+  },
+  {
+    type: 'MISSION_ACCOMPLISHED_TODAY',
+    message: '오늘의 미션을 달성했어요',
+    point: MISSION_POINT,
+    exp: MISSION_EXPERIENCE,
+  },
+];
+
+/**
+ * 경험치(완독 보상) 모달 미리보기용 예시 보상 내역 (글 읽기 응답 형식)
+ * 글 읽기 + 미션 달성이 함께 지급된 상황을 가정한다.
+ */
+const PREVIEW_READ_REWARD_DETAILS: RewardDetail[] = [
+  {
+    type: 'READ_THE_CONTENT',
+    message: '글을 읽었어요',
+    point: 0,
+    exp: ARTICLE_READ_EXPERIENCE,
+  },
+  {
+    type: 'MISSION_ACCOMPLISHED_TODAY',
+    message: '오늘의 미션을 달성했어요',
+    point: MISSION_POINT,
+    exp: MISSION_EXPERIENCE,
+  },
+];
+
+/** 예시 보상 내역의 경험치 합계 (모달의 "획득한 총 경험치" = 서버 earnedExp에 해당) */
+const sumExp = (details: RewardDetail[]) =>
+  details.reduce((total, detail) => total + detail.exp, 0);
 import { logEvent } from '../../services/analyticsService';
 import { trackEvent } from '../../services/mixpanelService';
 
@@ -246,11 +309,13 @@ const SettingScreen = () => {
           <Text style={styles.levelUpTitleText}>{previewLevelData.title}</Text>
         </>
       ),
-      bottomTopContent: <Text style={styles.levelUpXpText}>+ 25 XP</Text>,
-      rewards: [
-        { label: '미션', value: 5 },
-        { label: '퀴즈', value: 20 },
-      ],
+      bottomTopContent: (
+        <Text style={styles.levelUpXpText}>
+          + {sumExp(PREVIEW_QUIZ_REWARD_DETAILS)} XP
+        </Text>
+      ),
+      // 실제 모달과 같은 규칙(details → 경험치 배지)으로 예시 배지를 그린다
+      rewards: toRewardChips(PREVIEW_QUIZ_REWARD_DETAILS),
       // 다음 글이 없으면 글 상세와 동일하게 안내 문구 + 퀴즈 버튼으로 바꿔 보여준다
       ...getPreviewActions(hasNextArticle, false),
     });
@@ -269,8 +334,8 @@ const SettingScreen = () => {
     logEvent('experience_modal_preview_view', properties);
     trackEvent('experience_modal_preview_view', properties);
 
-    /** 미리보기용 예시 경험치 (글 읽기 기준값) */
-    const previewExp = 5;
+    /** 미리보기용 예시 총 경험치 (글 읽기 + 미션 달성) */
+    const previewExp = sumExp(PREVIEW_READ_REWARD_DETAILS);
 
     showRewardModal({
       layout: 'split',
@@ -286,7 +351,7 @@ const SettingScreen = () => {
           </Text>
         </>
       ),
-      rewards: [{ label: '글 읽기', value: previewExp, unit: 'XP' }],
+      rewards: toRewardChips(PREVIEW_READ_REWARD_DETAILS),
       ...getPreviewActions(hasNextArticle, true),
     });
   };

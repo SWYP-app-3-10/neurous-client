@@ -13,10 +13,18 @@
  *   ↓ 포인트 충분        → "새 글 읽기" 모달 → 포인트 구매 → ArticleDetail 이동
  *   ↓ 포인트 부족        → "광고 시청" 모달  → AdLoading 이동
  *   ↓ 에러 발생          → Alert 표시
+ *
+ * [화면 교체 옵션 — replaceCurrent]
+ * 글 상세 화면의 "다음 글 보기"처럼 전체 화면 스택 안에서 다른 글로 넘어갈 때 사용함.
+ * 같은 이름의 화면(ArticleDetail)으로 navigate하면 기존 화면이 params만 바뀐 채 재사용되어
+ * 화면 내부 상태(보상 ref 등)가 이전 글 기준으로 남는 문제가 있어,
+ * 현재 화면을 새 화면으로 교체(StackActions.replace)해 완전히 새로 마운트되게 함.
+ * 광고 해제 경로도 현재 화면을 광고 로딩 화면으로 교체하고, 광고 로딩 화면이 다시
+ * 글 상세로 교체하므로 스택에 이전 글이 쌓이지 않음.
  */
 import React, { useCallback, useRef } from 'react';
 import { Alert, ActivityIndicator, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { StackActions, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useShowModal, useHideModal } from '../store/modalStore';
 import { RouteNames } from '../../routes';
@@ -50,10 +58,13 @@ type ReturnTo = 'mission' | 'search';
  * @property returnTo     아티클 읽기 완료 후 돌아갈 화면
  * @property entrySource  진입 경로 (Mixpanel article_start의 entry_source)
  *                        home: 홈 추천 글 / explore: 탐색 / search: 검색 결과
+ * @property replaceCurrent true면 현재 화면을 교체하며 이동 (전체 화면 스택 안에서 호출할 때만 사용,
+ *                          기본값 false — 탭 화면에서는 기존처럼 전체 화면 스택을 새로 연다)
  */
 interface UseArticleNavigationOptions {
   returnTo: ReturnTo;
   entrySource: ArticleEntrySource;
+  replaceCurrent?: boolean;
 }
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
@@ -75,6 +86,7 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 export const useArticleNavigation = ({
   returnTo,
   entrySource,
+  replaceCurrent = false,
 }: UseArticleNavigationOptions): {
   handleArticlePress: (
     articleId: number,
@@ -89,6 +101,35 @@ export const useArticleNavigation = ({
   // 중복 클릭 방지 플래그 (state 대신 ref 사용 — 리렌더링 없이 즉시 갱신)
   const isProcessingRef = useRef(false);
   const { points: storePoints, setPoints } = usePointStore();
+
+  /**
+   * 전체 화면 스택의 화면으로 이동한다.
+   *
+   * replaceCurrent가 true면 현재 화면을 교체하고(새로 마운트됨),
+   * false면 기존처럼 전체 화면 스택을 열어 해당 화면으로 이동한다.
+   *
+   * @param screen 이동할 화면 이름
+   * @param params 화면 파라미터
+   */
+  const navigateToFullScreen = useCallback(
+    (
+      screen:
+        | typeof RouteNames.ARTICLE_DETAIL
+        | typeof RouteNames.READ_ARTICLE_DETAIL
+        | typeof RouteNames.AD_LOADING,
+      params: Record<string, unknown>,
+    ) => {
+      if (replaceCurrent) {
+        navigation.dispatch(StackActions.replace(screen, params));
+        return;
+      }
+      navigation.navigate(RouteNames.FULL_SCREEN_STACK, {
+        screen,
+        params,
+      } as any);
+    },
+    [navigation, replaceCurrent],
+  );
 
   /**
    * 아티클 카드 클릭 핸들러
@@ -109,12 +150,9 @@ export const useArticleNavigation = ({
         console.log(
           '[useArticleNavigation] 이미 읽은 글 → ReadArticleDetailScreen 이동',
         );
-        navigation.navigate(RouteNames.FULL_SCREEN_STACK, {
-          screen: RouteNames.READ_ARTICLE_DETAIL,
-          params: {
-            articleId,
-            entrySource,
-          },
+        navigateToFullScreen(RouteNames.READ_ARTICLE_DETAIL, {
+          articleId,
+          entrySource,
         });
         return;
       }
@@ -161,14 +199,11 @@ export const useArticleNavigation = ({
          * - 이미 포인트/광고로 구매한 글
          */
         if (accessData.readable) {
-          navigation.navigate(RouteNames.FULL_SCREEN_STACK, {
-            screen: RouteNames.ARTICLE_DETAIL,
-            params: {
-              articleId,
-              returnTo,
-              openType: 'free',
-              entrySource,
-            },
+          navigateToFullScreen(RouteNames.ARTICLE_DETAIL, {
+            articleId,
+            returnTo,
+            openType: 'free',
+            entrySource,
           });
 
           isProcessingRef.current = false; // 네비게이션 완료 후 클릭 허용
@@ -281,16 +316,13 @@ export const useArticleNavigation = ({
                     purchaseResult?.purchaseStatus === 'ALREADY_OWNED';
 
                   // 구매 성공 → ArticleDetail 화면으로 이동
-                  navigation.navigate(RouteNames.FULL_SCREEN_STACK, {
-                    screen: RouteNames.ARTICLE_DETAIL,
-                    params: {
-                      articleId,
-                      returnTo,
-                      openType: isAlreadyOwned ? undefined : 'point',
-                      entrySource,
-                      // 토스트 문구에 실제 차감 포인트를 표시하기 위해 서버값 전달
-                      usedPoint: purchaseResult?.usedPoint,
-                    },
+                  navigateToFullScreen(RouteNames.ARTICLE_DETAIL, {
+                    articleId,
+                    returnTo,
+                    openType: isAlreadyOwned ? undefined : 'point',
+                    entrySource,
+                    // 토스트 문구에 실제 차감 포인트를 표시하기 위해 서버값 전달
+                    usedPoint: purchaseResult?.usedPoint,
                   });
                 } catch (error: any) {
                   console.error(
@@ -338,13 +370,10 @@ export const useArticleNavigation = ({
               onPress: () => {
                 logEvent('GetAndRead_Popup_Advertisement');
                 // 광고 로딩 화면으로 이동 (광고 시청 완료 후 아티클 접근)
-                navigation.navigate(RouteNames.FULL_SCREEN_STACK, {
-                  screen: RouteNames.AD_LOADING,
-                  params: {
-                    articleId,
-                    returnTo,
-                    entrySource,
-                  },
+                navigateToFullScreen(RouteNames.AD_LOADING, {
+                  articleId,
+                  returnTo,
+                  entrySource,
                 });
               },
             },
@@ -359,7 +388,7 @@ export const useArticleNavigation = ({
     [
       showModal,
       hideModal,
-      navigation,
+      navigateToFullScreen,
       returnTo,
       entrySource,
       storePoints,

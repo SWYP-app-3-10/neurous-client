@@ -40,6 +40,12 @@ const createCharacterRenderer = (
   };
 };
 
+/**
+ * 레벨별 표시 정보
+ *
+ * requiredExp는 서버 레벨 기준(LEVEL_1 0 · LEVEL_2 100 · LEVEL_3 300 · LEVEL_4 700 · LEVEL_5 1300XP)과
+ * 같은 값으로 맞춘다. 서버 기준이 바뀌면 이 값도 함께 수정할 것.
+ */
 export const levelList: LevelCriteria[] = [
   // summaryDesc 반영하지 않음 -> 추후 기획 수정 시 사용
   {
@@ -68,8 +74,8 @@ export const levelList: LevelCriteria[] = [
   {
     id: 3,
     title: 'Lv. 3 리틀 몽키',
-    requiredExp: 500,
-    summaryTitle: '경험치 500',
+    requiredExp: 300,
+    summaryTitle: '경험치 300',
     summaryDesc: '퀴즈를 25개 풀면 달성할 수 있어요!',
     // TODO(QA): Figma ConfirmStandard_Level 기준 정수리에 잎사귀가 있는 Lv.3 리틀 몽키 에셋 교체 필요
     character: createCharacterRenderer(Level_3_Profile, {
@@ -81,8 +87,8 @@ export const levelList: LevelCriteria[] = [
   {
     id: 4,
     title: 'Lv. 4 꼬마 원시인',
-    requiredExp: 2000,
-    summaryTitle: '경험치 2000',
+    requiredExp: 700,
+    summaryTitle: '경험치 700',
     summaryDesc: '퀴즈를 100개 풀면 달성할 수 있어요!',
     character: createCharacterRenderer(Level_4_Profile, {
       width: scaleWidth(74.56),
@@ -93,8 +99,8 @@ export const levelList: LevelCriteria[] = [
   {
     id: 5,
     title: 'Lv. 5 아인슈타인',
-    requiredExp: 6000,
-    summaryTitle: '경험치 6000',
+    requiredExp: 1300,
+    summaryTitle: '경험치 1300',
     summaryDesc: '퀴즈를 300개 풀면 달성할 수 있어요!',
     character: createCharacterRenderer(Level_5_Profile, {
       width: scaleWidth(83.57),

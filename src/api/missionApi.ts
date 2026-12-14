@@ -76,13 +76,105 @@ export interface MissionTodayApiResponse {
 }
 
 /**
- * 보상 지급 결과 공통 타입
+ * 보상 항목 타입 (details[].type)
  *
- * 글 상세 / 퀴즈 제출 / 콘텐츠 해제 / 탐색(출석) 응답의 reward 계열 필드에 공통으로 사용함.
- * 해당 행동으로 이번에 지급된 보상이 없으면(이미 받은 보상, 처리 실패 등) 서버는 null을 내려줌.
+ * 서버가 보상을 지급한 사유. 항목 하나가 보상 모달의 배지 하나에 대응함.
  *
- * TODO(API): 서버 응답 확인 필요 — 광고 해제 응답 예시({ earnedPoint, totalPoint }) 기준으로 정의함.
- *            경험치 필드(earnedExp 등) 포함 여부와 필드명을 확인하고 optional 여부를 다시 정리할 것.
+ * - READ_THE_CONTENT               : 글을 처음 다 읽음 (0P / 15XP, 글 읽기 응답)
+ * - QUIZ_ANSWERS                   : 퀴즈 정답 (30P / 10XP, 퀴즈 제출 응답)
+ * - QUIZ_CHALLENGE                 : 퀴즈 오답 (15P / 5XP, 퀴즈 제출 응답)
+ * - ATTENDANCE_COMPLETED_TODAY     : 그날 첫 학습 완료로 데일리 출석 (10P / 5XP, 퀴즈 제출 응답)
+ * - ATTENDANCE_COMPLETED_THIS_WEEK : 월~일 모두 출석한 일요일 (40P / 5XP, 퀴즈 제출 응답)
+ * - MISSION_ACCOMPLISHED_TODAY     : 오늘의 미션 하나 완료 (10P / 5XP, 두 응답 모두)
+ * - MISSION_ALL_ACCOMPLISHED_TODAY : 오늘의 미션 전부 완료 (30P / 5XP, 두 응답 모두)
+ *
+ * 서버에 새 항목이 추가돼도 앱이 깨지지 않도록 임의의 문자열도 허용함.
+ */
+export type RewardDetailType =
+  | 'READ_THE_CONTENT'
+  | 'QUIZ_ANSWERS'
+  | 'QUIZ_CHALLENGE'
+  | 'ATTENDANCE_COMPLETED_TODAY'
+  | 'ATTENDANCE_COMPLETED_THIS_WEEK'
+  | 'MISSION_ACCOMPLISHED_TODAY'
+  | 'MISSION_ALL_ACCOMPLISHED_TODAY'
+  | (string & {});
+
+/**
+ * 보상 항목별 내역 타입
+ *
+ * @property type    보상 사유
+ * @property message 서버 안내 문구 (예: "글을 읽었어요")
+ * @property point   이 항목으로 받은 포인트
+ * @property exp     이 항목으로 받은 경험치
+ */
+export interface RewardDetail {
+  type: RewardDetailType;
+  message: string;
+  point: number;
+  exp: number;
+}
+
+/**
+ * 레벨업 결과 타입
+ *
+ * 한 번의 요청으로 두 단계 이상 오를 수 있으므로 previousLevel과 newLevel을 함께 내려줌.
+ *
+ * @property previousLevel     이전 레벨 코드 (예: "LEVEL_2")
+ * @property newLevel          새 레벨 코드 (예: "LEVEL_3")
+ * @property characterName     새 레벨 캐릭터 이름
+ * @property profileUrl        새 레벨 프로필 이미지 URL
+ * @property characterVideoUrl 레벨업 캐릭터 영상 URL
+ */
+export interface LevelUpResult {
+  previousLevel: string;
+  newLevel: string;
+  characterName: string;
+  profileUrl: string;
+  characterVideoUrl: string;
+}
+
+/**
+ * 학습 보상 타입 (글 읽기 / 퀴즈 제출 응답의 reward)
+ *
+ * 보상 모달에 필요한 정보(배지, 총 경험치, 레벨업, 미션·출석 달성 여부)를 한 번에 담음.
+ * 같은 요청에서 받은 항목은 한 번에 지급되고, 레벨업 판정도 합산 후 한 번만 이뤄짐.
+ *
+ * @property earnedPoint           이번 요청으로 받은 포인트 합계
+ * @property earnedExp             이번 요청으로 받은 경험치 합계 (모달의 "획득한 총 경험치")
+ * @property details               항목별 내역 (배지 하나 = 항목 하나)
+ * @property totalPoint            지급 후 보유 포인트
+ * @property totalExp              지급 후 보유 경험치
+ * @property currentLevel          지급 후 레벨 코드 ("LEVEL_1" ~ "LEVEL_5")
+ * @property isLevelUp             이번 요청으로 레벨업했는지
+ * @property levelUp               레벨업 정보 (레벨업이 없으면 null)
+ * @property isMissionCompleted    이번 요청으로 미션 하나를 완료했는지
+ * @property isAllMissionCompleted 이번 요청으로 오늘 미션을 모두 완료했는지
+ * @property isDailyAttendance     이번 요청으로 오늘 출석이 처리됐는지 (퀴즈 제출에서만 true 가능)
+ * @property isWeeklyAttendance    이번 요청으로 이번 주 출석을 모두 채웠는지 (일요일 퀴즈 제출에서만 true 가능)
+ */
+export interface LearningReward {
+  earnedPoint: number;
+  earnedExp: number;
+  details: RewardDetail[];
+  totalPoint: number;
+  totalExp: number;
+  currentLevel: string;
+  isLevelUp: boolean;
+  levelUp: LevelUpResult | null;
+  isMissionCompleted: boolean;
+  isAllMissionCompleted: boolean;
+  isDailyAttendance: boolean;
+  isWeeklyAttendance: boolean;
+}
+
+/**
+ * 콘텐츠 해제(광고 시청) 응답의 보상 타입
+ *
+ * 학습 보상(LearningReward)과 달리 포인트 정보만 담김.
+ *
+ * TODO(API): 서버 응답 확인 필요 — 해제 응답은 학습 보상 문서 범위 밖이라,
+ *            광고 해제 응답 예시({ earnedPoint, totalPoint }) 기준으로 정의함.
  *
  * @property earnedPoint 이번에 획득한 포인트
  * @property earnedExp   이번에 획득한 경험치 (서버가 내려주는 경우에만 존재)
@@ -107,8 +199,9 @@ export interface EarnedReward {
  * @property contentDate     발행일
  * @property hits            조회수
  * @property imageUrl        대표 이미지 URL
- * @property reward          글 읽기 보상 (처음 읽을 때만 값이 있고, 다시 읽으면 null)
- * @property nextContentId   완독 후 이어서 읽을 추천 글 ID (더 읽을 추천 글이 없으면 null)
+ * @property source          출처 언론사명 (예: "연합뉴스", 없으면 null)
+ * @property nextContentId   이어서 읽을 다음 글 ID (조건에 맞는 글이 없으면 null)
+ * @property reward          글 읽기 보상 (글을 처음 열 때만 값이 있고, 이미 다 읽은 글이면 null)
  */
 export interface ContentDetail {
   contentId: number;
@@ -119,12 +212,9 @@ export interface ContentDetail {
   contentDate: string;
   hits: number;
   imageUrl: string;
-  // TODO(API): 서버 응답 확인 필요 — reward가 data 안(ContentDetail)에 오는지,
-  //            data와 같은 레벨(ContentDetailResponse)에 오는지 확인할 것.
-  reward?: EarnedReward | null;
-  // TODO(API): 서버 필드 미확정 — 백엔드가 다음 글 id 필드를 추가하면 실제 필드명으로 교체할 것.
-  //            undefined(필드 없음) = 서버 미대응, null = 더 읽을 추천 글 없음, number = 다음 글 ID
-  nextContentId?: number | null;
+  source: string | null;
+  nextContentId: number | null;
+  reward: LearningReward | null;
 }
 
 /**
@@ -333,7 +423,9 @@ export interface QuizResultResponse {
 }
 
 /**
- * 퀴즈 제출 리워드 타입
+ * [구버전 앱용] 퀴즈 제출 리워드 타입
+ *
+ * reward.earnedPoint / reward.earnedExp와 같은 값. 새 화면은 reward를 사용함.
  *
  * @property earnedPoint 퀴즈 제출로 획득한 포인트
  * @property earnedExp   퀴즈 제출로 획득한 경험치
@@ -344,7 +436,9 @@ export interface RewardResponse {
 }
 
 /**
- * 퀴즈 제출 시 레벨업 정보 타입
+ * [구버전 앱용] 퀴즈 제출 시 레벨업 정보 타입
+ *
+ * 새 화면은 reward.levelUp(LevelUpResult)을 사용함.
  */
 export interface UserLevelInformation {
   title: string;
@@ -357,22 +451,22 @@ export interface UserLevelInformation {
 /**
  * 퀴즈 제출 응답 data 필드 타입
  *
- * 글 읽기 경험치(5xp)는 더 이상 퀴즈 보상에 포함되지 않음 (글 상세 진입 시 별도 지급).
+ * reward에 퀴즈 보상과 함께 데일리/위클리 출석, 미션 보상, 레벨업 결과가 모두 담김.
+ * 퀴즈 보상은 항상 지급되므로 reward는 null이 아님.
  * 같은 글의 퀴즈를 다시 제출하면 서버가 409를 반환하며, 보상은 첫 제출 때만 지급됨.
  *
- * TODO(API): 서버 응답 확인 필요 — 공지상 "reward" 필드가 추가됨. 기존 rewardResponse를
- *            대체하는지, 함께 내려오는지 확인 후 사용하지 않는 쪽을 제거할 것.
- *
  * @property quizResultResponse   채점 결과
- * @property rewardResponse       [기존] 획득 리워드
- * @property reward               [신규] 획득 리워드 (재제출 등으로 지급이 없으면 null)
- * @property userLevelInformation 레벨업 발생 시 포함 (없으면 undefined)
+ * @property reward               이번 제출로 받은 보상 전체 (퀴즈 + 출석 + 미션)
+ * @property nextContentId        다음 글 ID (조건에 맞는 글이 없으면 null)
+ * @property rewardResponse       [구버전 앱용] 획득 리워드 — 새 화면에서는 사용하지 않음
+ * @property userLevelInformation [구버전 앱용] 레벨업 정보 — 새 화면에서는 사용하지 않음
  */
 export interface SubmitQuizData {
   quizResultResponse: QuizResultResponse;
+  reward: LearningReward;
+  nextContentId: number | null;
   rewardResponse?: RewardResponse;
-  reward?: EarnedReward | null;
-  userLevelInformation?: UserLevelInformation;
+  userLevelInformation?: UserLevelInformation | null;
 }
 
 /**
@@ -673,12 +767,12 @@ export const fetchQuiz = async (
  *
  * [엔드포인트] POST /api/quiz/submit?userId={userId}
  *
- * 유저가 선택한 답안을 제출하고 채점 결과와 리워드를 받음.
- * 응답의 userLevelInformation이 있으면 레벨업 발생.
+ * 유저가 선택한 답안을 제출하고 채점 결과와 보상(퀴즈·출석·미션·레벨업)을 받음.
+ * 레벨업 여부는 응답의 reward.isLevelUp / reward.levelUp으로 판단함.
  *
  * @param userId       현재 로그인된 유저 ID
  * @param requestBody  제출할 퀴즈 ID, 선택 답안, 연결 콘텐츠 ID
- * @returns            채점 결과, 획득 리워드, 레벨업 정보(선택)
+ * @returns            채점 결과, 학습 보상, 다음 글 ID
  * @throws             같은 글 퀴즈 재제출 시 409 / 네트워크 오류 또는 서버 에러 시 에러
  */
 export const submitQuiz = async (

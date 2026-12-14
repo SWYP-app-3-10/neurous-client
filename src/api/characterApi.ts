@@ -171,16 +171,38 @@ export interface CharacterMeResponse {
 /**
  * 보상 기준 항목 타입 코드
  *
+ * 학습 보상 응답(details[].type)과 같은 이름을 기준으로 하고,
+ * 기준표 API가 아직 이전 이름으로 내려줄 수 있어 이전 이름도 함께 허용함.
+ *
+ * | 학습 보상 기준 이름             | 이전 이름        | 의미              |
+ * | ------------------------------- | ---------------- | ----------------- |
+ * | READ_THE_CONTENT                | READ_CONTENT     | 글 읽기           |
+ * | QUIZ_ANSWERS                    | QUIZ_CORRECT     | 퀴즈 정답         |
+ * | QUIZ_CHALLENGE                  | QUIZ_WRONG       | 퀴즈 오답         |
+ * | ATTENDANCE_COMPLETED_TODAY      | ATTENDANCE_TODAY | 데일리 출석       |
+ * | ATTENDANCE_COMPLETED_THIS_WEEK  | ATTENDANCE_WEEK  | 위클리 출석       |
+ * | MISSION_ACCOMPLISHED_TODAY      | -                | 미션 하나 달성    |
+ * | MISSION_ALL_ACCOMPLISHED_TODAY  | -                | 오늘 미션 전부 달성 |
+ * | WATCH_AD                        | WATCH_AD         | 광고 시청         |
+ *
  * 서버가 새 타입을 추가해도 앱이 깨지지 않도록 임의 문자열도 허용함
  * ((string & {})는 자동완성은 유지하면서 임의 문자열을 허용하기 위한 TS 관용 표현).
  */
 export type RewardStandardType =
-  | 'ATTENDANCE_TODAY'
-  | 'ATTENDANCE_WEEK'
+  | 'READ_THE_CONTENT'
+  | 'QUIZ_ANSWERS'
+  | 'QUIZ_CHALLENGE'
+  | 'ATTENDANCE_COMPLETED_TODAY'
+  | 'ATTENDANCE_COMPLETED_THIS_WEEK'
+  | 'MISSION_ACCOMPLISHED_TODAY'
+  | 'MISSION_ALL_ACCOMPLISHED_TODAY'
+  | 'WATCH_AD'
+  // 이전 이름 (기준표 API가 아직 바꾸지 않았을 경우 대비)
   | 'READ_CONTENT'
   | 'QUIZ_CORRECT'
   | 'QUIZ_WRONG'
-  | 'WATCH_AD'
+  | 'ATTENDANCE_TODAY'
+  | 'ATTENDANCE_WEEK'
   | (string & {});
 
 /**
@@ -231,6 +253,7 @@ export interface CharacterRewardResponse {
  *
  * 서버에서 레벨을 "LEVEL_1", "LEVEL_2" 형태로 내려줌.
  * 화면에서 숫자로 사용해야 할 때 이 함수로 변환.
+ * 학습 보상 응답의 레벨업 정보(levelUp.newLevel 등)를 변환할 때도 사용함.
  *
  * @param levelString  변환할 레벨 문자열 (예: "LEVEL_3")
  * @returns            레벨 숫자 (예: 3), 파싱 실패 시 기본값 1 반환
@@ -239,7 +262,7 @@ export interface CharacterRewardResponse {
  * parseLevelNumber("LEVEL_3") // → 3
  * parseLevelNumber(undefined) // → 1
  */
-const parseLevelNumber = (levelString: string | undefined): number => {
+export const parseLevelNumber = (levelString: string | undefined): number => {
   if (!levelString) {
     return 1; // 레벨 정보 없으면 최소 레벨(1)로 처리
   }
